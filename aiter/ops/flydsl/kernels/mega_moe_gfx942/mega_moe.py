@@ -21,6 +21,10 @@ MI308X), shaped like MegaMoEV2, with its three paths:
   kernel, GEMM tiles of 256 rows with A and W staged through LDS (a8w4's MXFP4 decoded to
   FP8 by the W loaders) that skip the MFMAs of a block's padding rows; faster than the
   main path from about 1000 tokens per rank. No co-residency needed.
+  ``large_m_combine`` "store" / "sdma" (an experiment, ``large_m/sdma.py``) replace its
+  BF16 atomics: gemm2 stores each route's row, into its source rank's landing buffer or
+  into a send buffer that MORI's SDMA copy engines carry there, and the source rank sums
+  each token's rows.
 
 The main path is built only while large_M is off: unlike MegaMoEV2, an instance holds
 either the main path or large_M, and ``set_large_m_enabled`` cannot switch to the other
@@ -74,6 +78,7 @@ normal FP8 for its largest values. large_M's ``forward`` quantizes x with aiter'
 per_1x128 quant, which floors amax at 1e-10 instead.
 """
 
+import os
 from contextlib import nullcontext
 
 import torch
@@ -151,7 +156,12 @@ class MegaMoEGfx942:
         small_m_enabled=False,
         large_m_enabled=False,
         x_quant="per_1x128",
+        large_m_combine=None,
     ):
+        """large_m_combine: how large_M's routes reach their source rank's output:
+        "atomic" (BF16 atomics), "store" or "sdma" (``large_m/sdma.py``); None takes
+        AITER_MEGA_GFX942_COMBINE, "atomic" when it is unset. Every rank passes the same.
+        """
         if not eligible(
             world_size=world_size,
             model_dim=model_dim,
@@ -173,6 +183,12 @@ class MegaMoEGfx942:
             raise ValueError(f"max_tok_per_rank={max_tok_per_rank} must be positive")
         if x_quant not in ("per_1x128", "per_token"):
             raise ValueError(f"x_quant={x_quant!r}: 'per_1x128' or 'per_token'")
+        if large_m_combine is None:
+            large_m_combine = os.environ.get("AITER_MEGA_GFX942_COMBINE", "atomic")
+        if large_m_combine not in ("atomic", "store", "sdma"):
+            raise ValueError(
+                f"large_m_combine={large_m_combine!r}: 'atomic', 'store' or 'sdma'"
+            )
         if swiglu_limit < 0:
             raise ValueError(f"swiglu_limit={swiglu_limit} must be non-negative")
         from aiter.jit.utils.chip_info import get_cu_num
@@ -222,6 +238,7 @@ class MegaMoEGfx942:
                 w1_scale=w1_scale,
                 w2=w2,
                 w2_scale=w2_scale,
+                combine=large_m_combine,
             )
         self._large_on = self._large is not None
         self._main = None if self._large_on else self._main_runtime(self.mtpr)
@@ -412,6 +429,19 @@ class MegaMoEGfx942:
                 "(large_m_enabled=False builds the main path instead)"
             )
         self._large_on = bool(enabled)
+
+    @property
+    def large_m_combine(self):
+        """The combine large_M's calls run (None without large_M)."""
+        return self._large.combine if self._large is not None else None
+
+    def set_large_m_combine(self, combine):
+        """Run large_M's next calls with ``combine``: the one this instance was built
+        with, or one listed before it in ("atomic", "store", "sdma"). Every rank must
+        make the same choice."""
+        if self._large is None:
+            raise RuntimeError("the large-input path is not built (large_m_enabled)")
+        self._large.set_combine(combine)
 
     # ---- calls -------------------------------------------------------------------
 

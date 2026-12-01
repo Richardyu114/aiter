@@ -11,6 +11,8 @@ streamed; one workgroup takes a 256-row sorted block and 256 hidden columns.
 y is added into its token's row of the source rank's out [Tcap, H] (BF16, zeroed beforehand) with
 global_atomic_pk_add_bf16; each wave transposes its tile through LDS so that one atomic covers two rows x 128
 contiguous bytes.
+With combine="store" (the landing combine, sdma.py) y is stored instead, with the same transpose, at the row its
+sorted ID names: the ID then holds a landing position in place of the token.
 With wq="fp4", W2 is a8w4's MXFP4 fd2 form instead, decoded to FP8 on its way into LDS.
 """
 
@@ -67,7 +69,14 @@ def validate_parameters(hidden_dim, inter_dim, topk, num_experts):
 
 @functools.cache
 def down_task_emitter(
-    hidden_dim, inter_dim, topk, num_experts, remote_token_shift, wq="fp8", wide=False
+    hidden_dim,
+    inter_dim,
+    topk,
+    num_experts,
+    remote_token_shift,
+    wq="fp8",
+    wide=False,
+    combine="atomic",
 ):
     """One Down task (256 sorted rows x 256 hidden columns) for use inside a kernel.
 
@@ -75,12 +84,17 @@ def down_task_emitter(
     pSortedWeights, num_tokens, num_blocks, active, coords, rows=...) runs the task when `active` (an i1 or Python
     bool), with coords() giving its (block, N tile, expert) and lds a SharedTiles allocation. pOut is an int64 table
     of the ranks' out bases; a sorted ID's token holds its source rank above bit remote_token_shift.
+    combine "store": each row is stored (written through, sc0 sc1 nt) instead of added; pOut then holds the address
+    of row 0 of each rank's rows, in this rank's memory or a peer's. emit's table_offset (wave uniform, bytes)
+    then picks one of several such tables in pOut for the task.
     rows: the block's valid rows (its first rows; wave uniform). The MFMAs of the 64-row A packets past them are
     skipped (a uniform branch per stage).
     wide: pA (a2) of 2 GiB or more, read through a descriptor per block (from a 64-bit base).
     """
     validate_parameters(hidden_dim, inter_dim, topk, num_experts)
     assert remote_token_shift > 0
+    assert combine in ("atomic", "store"), combine
+    STORE = combine == "store"
     H, K = hidden_dim, inter_dim
     KB = K // TILE_K
     n_tiles = H // TILE_N
@@ -135,6 +149,7 @@ def down_task_emitter(
         epilog_hook=None,
         kloop_hook=None,
         rows=None,
+        table_offset=None,
     ):
         if const_expr(tid is None):
             tid = fx.thread_idx.x
@@ -608,9 +623,10 @@ def down_task_emitter(
                 out_token, out_valid = decode(fused)
                 # 64-bit base of the token's row in its rank's out; -1 offsets still mark invalid rows.
                 table_rsrc = _rsrc_of(pOut, 64 * 8)
-                rank_offset = out_valid.select(
-                    (out_token >> remote_token_shift) * 8, fx.Int32(OOB_OFFSET)
-                )
+                rank_entry = (out_token >> remote_token_shift) * 8
+                if const_expr(table_offset is not None):
+                    rank_entry = rank_entry + table_offset
+                rank_offset = out_valid.select(rank_entry, fx.Int32(OOB_OFFSET))
                 base = table_base(table_rsrc, rank_offset)
                 address = base + fx.Uint64(
                     fx.Uint32((out_token & ((1 << remote_token_shift) - 1)) * (H * 2))
@@ -672,13 +688,20 @@ def down_task_emitter(
                             # Raw asm: the rows are 64-bit addresses on 8 ranks, one per lane, so no wave-uniform
                             # buffer resource (fx.rocdl.BufferAtomicPkAdd) covers them, and fx.atomic_add on a
                             # <2 x bf16> pointer fails an alignment assertion in FlyDSL 0.5.2 (compile-only probe).
+                            # The store form keeps the atomic's place and operands. fx.generic_store has no
+                            # form with this package's P2P cache bits (sc0 sc1 nt): a system-scope store with
+                            # nontemporal=True comes out as sc0 sc1 (FlyDSL 0.5.3, gfx942 compile-only probe).
                             llvm.inline_asm(
                                 None,
                                 [
                                     (row_addresses[i] + fx.Uint64(c * 128)).ir_value(),
                                     value.ir_value(),
                                 ],
-                                "global_atomic_pk_add_bf16 $0, $1, off",
+                                (
+                                    "global_store_dword $0, $1, off sc0 sc1 nt"
+                                    if STORE
+                                    else "global_atomic_pk_add_bf16 $0, $1, off"
+                                ),
                                 "v,v",
                                 has_side_effects=True,
                             )

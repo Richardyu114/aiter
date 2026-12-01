@@ -17,6 +17,8 @@ GateUp(b) waits until arrived[b] reaches the routes block b receives, writes a2 
 Down(b) waits until done[b] == NG and adds its rows into the source ranks' out with BF16 atomics.
 Only GateUp(b, 0) waits for arrived[b]: it copies block b's A scales into the [K/128, rows] layout and sets
 scaled[b], which the block's other GateUp tiles wait for.
+With the landing combine (combine "store" / "sdma", sdma.py) Down stores its rows instead: each route's sorted ID
+holds its landing position, and with "sdma" a queue's Down tasks ship their rows to the sources unit by unit.
 """
 
 import flydsl.compiler as flyc
@@ -40,6 +42,7 @@ from .gateup import (
     SORT_BLOCK_M,
     gateup_task_emitter,
 )
+from .sdma import T_PEER, route_position, route_position_rsrcs, ship_emitter
 from .util import (
     _load_i32,
     _rsrc_of,
@@ -71,6 +74,12 @@ def compile_ep_mega(
     xcds,
     npes,
     wide=False,
+    combine="atomic",
+    land_shift=0,
+    ship_blocks=0,
+    tail_blocks=0,
+    sdma_queues=0,
+    sdma_bitcode=None,
 ):
     """The mega kernel's launcher. lag counts units (block pairs) of one queue; e_local: experts per rank; xcds: XCDs of
     the GPU, 8 (MI300X) or 4 (MI308X); npes: EP ranks, 4 or 8; wide: receive rows or a2 past 2 GiB
@@ -90,6 +99,11 @@ def compile_ep_mega(
     wq: "fp8" weights, or "fp4": a8w4's prepare_weights (fd2) output, decoded to FP8 in the loaders.
     topk need not be a power of two: the producers then divide a route index by it instead of shifting (likewise
     a global expert id by e_local).
+    combine: "atomic", or the landing combine "store" / "sdma" (sdma.py): pOutTable is then its table, a sorted ID
+    holds the route's landing position (land_shift bits) below its source rank, Down stores its rows, and with
+    "sdma" the Down tasks of ship_blocks consecutive blocks of a queue ship them over MORI's SDMA queues
+    (sdma_queues per peer, MORI's device bitcode sdma_bitcode), except the units that reach into a queue's last
+    tail_blocks blocks, whose rows Down stores straight into the sources' landing buffers.
     """
     H, I = hidden_dim, inter_dim
     # A closure value: FlyDSL's cache key holds closure scalars but not the module globals that nested functions read,
@@ -98,10 +112,29 @@ def compile_ep_mega(
     ARRIVED = layout(e_local, npes)["ARRIVED"]
     KB = H // 128
     gateup = gateup_task_emitter(I, H, topk, e_local, float(swiglu_limit), wq, wide)
-    down = down_task_emitter(H, I, topk, e_local, token_shift, wq, wide)
+    assert combine in ("atomic", "store", "sdma"), combine
+    landing = combine != "atomic"
+    # What a sorted ID holds below its source rank: the token, or the route's landing position.
+    down_shift = land_shift if landing else token_shift
+    assert down_shift > 0
+    down = down_task_emitter(
+        H, I, topk, e_local, down_shift, wq, wide, "store" if landing else "atomic"
+    )
     # Closures must hold the emitters themselves: FlyDSL's cache key only recurses into callable closure values.
     emit_gateup, emit_down, SharedTiles = gateup.emit, down.emit, gateup.SharedTiles
     NG, ND = gateup.n_tiles, down.n_tiles
+    emit_ship = None
+    if combine == "sdma":
+        emit_ship = ship_emitter(
+            npes=npes,
+            queues=sdma_queues,
+            hidden_dim=H,
+            topk=topk,
+            land_shift=land_shift,
+            ship_blocks=ship_blocks,
+            down_tiles=ND,
+            bitcode=sdma_bitcode,
+        )
     unit = NG + ND
     topk_shift = topk.bit_length() - 1
     topk_pow2 = 1 << topk_shift == topk
@@ -116,6 +149,9 @@ def compile_ep_mega(
     queue_producers = producers // queues
     # Blocks of a queue go in pairs.
     pair = 2
+    # A shipping unit is a whole number of pairs.
+    ship_shift = max(ship_blocks, pair).bit_length() - 1
+    assert emit_ship is None or (1 << ship_shift == ship_blocks and ship_blocks >= pair)
 
     @flyc.kernel(known_block_size=[512, 1, 1])
     def mega_kernel(
@@ -258,6 +294,10 @@ def compile_ep_mega(
             w_rsrc = _rsrc_of(pTopkW, num_routes * 4)
             route_rsrc = _rsrc_of(pSendRoute, num_routes * 4)
             info_rsrc = _rsrc_of(pSendInfo, num_routes * 4)
+            if const_expr(landing):
+                position_rsrcs = route_position_rsrcs(
+                    _rsrc_of(pOutTable, 64 * 8), npes * e_local, num_routes
+                )
             oob = fx.Int32(OOB_OFFSET)
             scale_lane = lane < scale_lanes
             # Lane r < npes holds the (lo, hi) halves of rank r's buffer bases.
@@ -347,6 +387,14 @@ def compile_ep_mega(
                         ),
                     )
                     weight = _load_i32(w_rsrc, ok.select(route * 4, oob))
+                    if const_expr(landing):
+                        # The sorted ID names the route's row in its source's landing buffer, not its token.
+                        token = route_position(
+                            position_rsrcs,
+                            lane_value(infos, j) >> info_row_bits,
+                            route,
+                            ok,
+                        )
                     pending.append(
                         (
                             route,
@@ -387,7 +435,7 @@ def compile_ep_mega(
                         aux=P2P_AUX,
                     )
                     row_off = (ok & (lane == 0)).select(row * 4, oob)
-                    down_id = (me << token_shift | token) | (slot << 24)
+                    down_id = (me << down_shift | token) | (slot << 24)
                     buffer_store(
                         down_id.ir_value(),
                         peer_rsrc(2, dest, rows_cap * 4),
@@ -517,7 +565,7 @@ def compile_ep_mega(
                 )
             return holder[0]
 
-        def down_task(block, tile, expert):
+        def down_task(block, tile, expert, queue, group, first, own):
             # issued before the wait, which hides its latency
             rows = _uniform(
                 _load_i32(
@@ -533,6 +581,19 @@ def compile_ep_mega(
                 )
             gpu.barrier()
             hook, holder = prefetch_hook()
+            landing_table = {}
+            if const_expr(emit_ship is not None):
+                # The queue's blocks ship in units of ship_blocks (the last one shorter): this task's unit. No
+                # GateUp of the queue runs under the Down of its last blocks, so SDMA would carry their rows only
+                # after the compute: a unit that reaches into the last tail_blocks blocks takes the table's
+                # direct entries (the sources' landing buffers) instead, and its stores overlap its compute.
+                unit_first = (group >> (ship_shift - 1)) << ship_shift
+                unit_end = unit_first + ship_blocks
+                unit_end = (unit_end < own).select(unit_end, own)
+                shipped = unit_end + tail_blocks <= own
+                landing_table = {
+                    "table_offset": shipped.select(fx.Int32(0), fx.Int32(T_PEER * 8))
+                }
             emit_down(
                 lds,
                 pA2,
@@ -542,14 +603,29 @@ def compile_ep_mega(
                 pW2Scale,
                 pDownIds,
                 pRecvW,
-                npes << token_shift,
+                npes << down_shift,
                 num_blocks,
                 True,
                 lambda: (block, tile, expert),
                 tid=tid,
                 epilog_hook=hook,
                 rows=rows,
+                **landing_table,
             )
+            if const_expr(emit_ship is not None):
+                emit_ship(
+                    shipped,
+                    fx.Int32(fx.ptrtoint(lds.ab.ptr)),
+                    lane0_add,
+                    pOutTable,
+                    pDownIds,
+                    num_blocks,
+                    me,
+                    queue,
+                    first + unit_first,
+                    unit_end - unit_first,
+                    tid,
+                )
             return holder[0]
 
         def run_task(queue, ticket):
@@ -600,7 +676,9 @@ def compile_ep_mega(
                     if is_gateup:
                         next_ticket = gateup_task(block, tile, expert)
                     else:
-                        next_ticket = down_task(block, tile, expert)
+                        next_ticket = down_task(
+                            block, tile, expert, queue, group, first, own
+                        )
             return next_ticket
 
         kernel_pointers = (
@@ -834,6 +912,7 @@ def ep_mega(op, x_fp8, x_scale, topk_w, producers, lag):
         xcds=op.xcds,
         npes=op.world,
         wide=op.wide,
+        **op.mega_combine(),
     )
     # Persistent: about one workgroup per CU.
     grid = min(
@@ -858,7 +937,7 @@ def ep_mega(op, x_fp8, x_scale, topk_w, producers, lag):
         ptr(op.w2_scale),
         ptr(op.down_ids),
         ptr(op.recv_w),
-        ptr(t["out"]),
+        ptr(op.land_table if op.combine != "atomic" else t["out"]),
         ptr(op.expert_ids),
         ptr(op.num_valid),
         ptr(op.sched),

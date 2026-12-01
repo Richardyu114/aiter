@@ -29,6 +29,11 @@ order:
 - main: every step on the main path (neither small_M nor large_M)
 - large: every step on large_M (sglang without a decode capacity)
 - sglang#2: sglang again, the noise of the measurement
+- sglang+store, sglang+sdma (not in the default list): sglang with the extend steps on
+  large_M's landing combines (``large_m/sdma.py``, an experiment: gemm2 stores each
+  route's row, straight into its source rank's landing buffer or through MORI's SDMA
+  copy engines, and the source rank sums each token's rows). ``--mtpr`` sets large_M's
+  max_tok_per_rank, the AITER_MEGA_GFX942_SDMA_* variables its knobs
 
 To record a trace, serve with the recorder and an admin key (the recorder copies every
 step's ids to the host, which slows the server down; with EAGLE, its per-token gatherer
@@ -86,7 +91,13 @@ CONFIGS = {
     "main": ("main", "main"),
     "large": ("large", "large"),
     "sglang#2": ("small", "large"),
+    "sglang+store": ("small", "large store"),
+    "sglang+sdma": ("small", "large sdma"),
 }
+# large_M's combines, in the order an instance holds them; the configs that need more
+# than the atomics are run on request only.
+COMBINES = ("atomic", "store", "sdma")
+OPTIONAL_CONFIGS = ("sglang+store", "sglang+sdma")
 SPIN = 2_000_000  # GPU cycles each rank spins before the aligning all-reduce
 
 
@@ -193,6 +204,10 @@ def _bench(rank, args):
         tuple(t.clone() for t in weights) for _ in range(args.copies - 1)
     ]
 
+    paths = {p for c in args.configs for p in CONFIGS[c]}
+    combines = [p.split()[-1] for p in paths if p.startswith("large ")]
+    combine = max(["atomic", *combines], key=COMBINES.index)
+
     def layer(mtpr, small, large):
         return MegaMoEGfx942(
             rank=rank,
@@ -211,26 +226,36 @@ def _bench(rank, args):
             small_m_mtprs=(args.decode_mtpr,),
             small_m_enabled=small,
             large_m_enabled=large,
+            large_m_combine=combine if large else "atomic",
         )
 
     # path: (instance, call). As sglang builds them: small_M and large_M on one
     # instance; the main path on another.
-    paths = {p for c in args.configs for p in CONFIGS[c]}
-    sl = layer(MTPR, True, True) if paths & {"small", "large"} else None
+    on_large = any(p == "small" or p.startswith("large") for p in paths)
+    sl = layer(args.mtpr, True, True) if on_large else None
     small = (
         sl,
         lambda m, x, w, i: m.forward_small_m(x, w, i, max_tokens=args.decode_mtpr),
     )
-    run_path = {"small": small, "large": (sl, lambda m, x, w, i: m.forward(x, w, i))}
-    for name, mtpr in (("main", MTPR), ("main128", args.decode_mtpr)):
+
+    def large(combine):
+        def call(m, x, w, i):
+            m.set_large_m_combine(combine)
+            return m.forward(x, w, i)
+
+        return sl, call
+
+    run_path = {"small": small, "large": large("atomic")}
+    run_path.update({f"large {c}": large(c) for c in COMBINES[1:]})
+    for name, mtpr in (("main", args.mtpr), ("main128", args.decode_mtpr)):
         if name in paths:
             run_path[name] = (
                 layer(mtpr, False, False),
                 lambda m, x, w, i: m.forward(x, w, i),
             )
     gen = torch.Generator(device="cuda").manual_seed(rank)
-    x_all = torch.randn((MTPR, H), dtype=dtypes.bf16, device="cuda", generator=gen)
-    w_all = torch.randn((MTPR, TOPK), device="cuda", generator=gen).softmax(dim=-1)
+    x_all = torch.randn((args.mtpr, H), dtype=dtypes.bf16, device="cuda", generator=gen)
+    w_all = torch.randn((args.mtpr, TOPK), device="cuda", generator=gen).softmax(dim=-1)
     pad = (
         torch.zeros((1, H), dtype=dtypes.bf16, device="cuda"),
         torch.zeros((1, TOPK), device="cuda"),
@@ -296,15 +321,18 @@ def _bench(rank, args):
         _report(args, steps, calls, times.cpu())
 
 
-def _bucket(kind, rows):
+def _bucket(kind, rows, mtpr):
     t = max(rows)
-    return t if kind == "decode" else min(MTPR, 1 << max(8, (t - 1).bit_length()))
+    return t if kind == "decode" else min(mtpr, 1 << max(8, (t - 1).bit_length()))
 
 
 def _report(args, steps, calls, times):
     cfgs = args.configs
     df = pd.DataFrame(
-        [(kind, part, _bucket(kind, rows)) for _, kind, part, _, rows, _ in calls],
+        [
+            (kind, part, _bucket(kind, rows, args.mtpr))
+            for _, kind, part, _, rows, _ in calls
+        ],
         columns=["step", "part", "rows/rank <="],
     )
     df[cfgs] = times.numpy()
@@ -370,8 +398,14 @@ def main():
         "--configs",
         nargs="*",
         choices=list(CONFIGS),
-        default=list(CONFIGS),
+        default=[c for c in CONFIGS if c not in OPTIONAL_CONFIGS],
         help="the first one is the reference of the comparison",
+    )
+    parser.add_argument(
+        "--mtpr",
+        type=int,
+        default=MTPR,
+        help="max_tok_per_rank of large_M and the main path (sglang's: 8192)",
     )
     parser.add_argument(
         "--decode-mtpr",

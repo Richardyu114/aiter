@@ -39,6 +39,14 @@ and linear_beta 25). A layer that ``eligible()`` does not take is skipped.
   other way so that the output is ordinary.
 - test_capacity_checked_before_allocation: a capacity whose buffers the kernels cannot
   address is refused before any symmetric allocation.
+- ``--combine store sdma``: large_M's landing combines (``large_m/sdma.py``, an
+  experiment; "sdma" needs MORI with SDMA) run next to its atomics as the paths "large
+  store" / "large sdma" of every case above, and test_landing_combines compares the
+  combines bit by bit: "store" and "sdma" sum the same rows the same way, and a row with
+  one live slot is the same bits on every combine. The max_tok_per_rank 1000 layers
+  ship every block through SDMA (their few blocks per queue would otherwise all be
+  stored directly, as a queue's last blocks are); the full-capacity layers keep the
+  default.
 
 The test spawns its 8 processes (``--world 4``: 4, on GPUs 0-3 of HIP_VISIBLE_DEVICES):
 
@@ -48,6 +56,7 @@ The test spawns its 8 processes (``--world 4``: 4, on GPUs 0-3 of HIP_VISIBLE_DE
 """
 
 import argparse
+import contextlib
 import itertools
 import logging
 import os
@@ -109,6 +118,34 @@ PERF = {"num_iters": 20, "num_warmup": 2, "use_cuda_event": True}
 # This rank's layer and reference weights (set by _worker; @benchmark logs every
 # argument of a test function as a table column, so they are not arguments).
 _STATE = {}
+# large_M's combines, in the order an instance holds them (LargeMRuntime.set_combine).
+COMBINES = ("atomic", "store", "sdma")
+
+
+def _combine_paths():
+    """The large_M paths of the landing combines under test (--combine)."""
+    return [f"large {c}" for c in _STATE.get("combines", ())]
+
+
+def _combine_of(path):
+    """The combine a large_M path runs: "large store" / "large sdma", else the atomics."""
+    last = path.split()[-1]
+    return last if last in COMBINES else "atomic"
+
+
+@contextlib.contextmanager
+def _ship_everything():
+    """Layers built inside ship every block through SDMA (no directly stored tail)."""
+    name = "AITER_MEGA_GFX942_SDMA_TAIL_BLOCKS"
+    before = os.environ.get(name)
+    os.environ[name] = "0"
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ[name]
+        else:
+            os.environ[name] = before
 
 
 def _free_port():
@@ -420,6 +457,8 @@ def _run_paths(tokens, paths, inputs, stale, graph, ret, layers=None, gains=(0, 
         def call(x, wts, ids, path=path, mega=mega):
             if path == "small":
                 return mega.forward_small_m(x, wts, ids, max_tokens=max(tokens))
+            if path.startswith("large"):
+                mega.set_large_m_combine(_combine_of(path))
             if path.endswith(" pq"):
                 return mega.forward_prequant(*_prequant(x), wts, ids)
             return mega.forward(x, wts, ids)
@@ -443,7 +482,8 @@ def _run_paths(tokens, paths, inputs, stale, graph, ret, layers=None, gains=(0, 
         _STATE["beat"] = time.monotonic()
         name = f"{path} {'graph' if graph else 'eager'} {tokens}"
         # large_M's forward quantizes x with aiter's per_1x128 quant, which drops a NaN.
-        err, worst = _check(name, out, ref, routed, propagates_nan=path != "large")
+        drops_nan = path.startswith("large") and not path.endswith(" pq")
+        err, worst = _check(name, out, ref, routed, propagates_nan=not drops_nan)
         us = _all_max(us)
         ret[f"{path} us"] = us
         ret[f"{path} TFLOPS"] = flops / us / 1e6
@@ -468,7 +508,7 @@ def test_mega_moe_gfx942(tokens, graph):
     seed = _STATE["case"] = _STATE.get("case", 0) + 2
     inputs = _make_inputs(tokens, rank, seed)
     stale = _make_inputs(tokens, rank, seed + 1, padding=False)
-    paths = ["main", "main pq", "large", "large pq"]
+    paths = ["main", "main pq", "large", "large pq"] + _combine_paths()
     # small_M takes decode batches only.
     if max(tokens) <= layers["large"].small_m_mtpr:
         paths.append("small")
@@ -484,7 +524,7 @@ def test_mega_moe_gfx942_capacity(mtpr, routing):
     seed = _STATE["case"] = _STATE.get("case", 0) + 2
     inputs = _make_inputs(tokens, rank, seed, routing, padding=False)
     stale = _make_inputs(tokens, rank, seed + 1, padding=False)
-    paths = ["main", "large"]
+    paths = ["main", "large"] + _combine_paths()
     return _run_paths(tokens, paths, inputs, stale, False, {"gfx": get_gfx_runtime()})
 
 
@@ -492,6 +532,9 @@ def _layer(rank, weights, mtpr, small, large, small_mtpr=SMALL_MTPR):
     from aiter.ops.flydsl.kernels.mega_moe_gfx942 import MegaMoEGfx942
 
     w1, w1_scale, w2, w2_scale = weights
+    # A large_M instance holds the buffers of the last combine under test and of the
+    # ones before it.
+    combine = max(("atomic", *_STATE.get("combines", ())), key=COMBINES.index)
     mega = MegaMoEGfx942(
         rank=rank,
         world_size=WORLD,
@@ -510,9 +553,89 @@ def _layer(rank, weights, mtpr, small, large, small_mtpr=SMALL_MTPR):
         small_m_mtprs=(small_mtpr,),
         small_m_enabled=small,
         large_m_enabled=large,
+        large_m_combine=combine,
     )
     mega.bind_weights(w1, w1_scale, w2, w2_scale)
     return mega
+
+
+def test_landing_combines(tokens, routing="uniform"):
+    """large_M's landing combines, bit by bit (no fp32 reference): "store" and "sdma"
+    sum the same rows in the same order, so their outputs are the same bits; and with one
+    live slot per row (weight 1, the others 0) a row is one route's result plus zeros,
+    the same bits on every combine. Each combine runs twice, after a call on other
+    inputs and with the landing buffer filled with NaN, so a row that is summed before
+    it landed (or never lands) shows. "sdma" must also have posted SDMA puts whenever a
+    route leaves its rank."""
+    rank, mega = _STATE["rank"], _STATE["layers"]["large"]
+    combines = _STATE.get("combines", ())
+    if not combines:
+        return
+    seed = _STATE["case"] = _STATE.get("case", 0) + 2
+    x, wts, ids = _make_inputs(tokens, rank, seed, routing)
+    stale = _make_inputs(tokens, rank, seed + 1, padding=False)
+    slot = torch.arange(x.shape[0], device="cuda") % TOPK
+    one_hot = torch.zeros_like(wts).scatter_(1, slot[:, None], 1.0)
+
+    large = mega._large
+    posted = {}
+
+    def bits(combine, weights):
+        mega.set_large_m_combine(combine)
+        mega.forward(*stale)
+        sent = int(large.sdma.sent.sum()) if combine == "sdma" else 0
+        runs = []
+        for _ in range(2):
+            if combine != "atomic":
+                # (nothing of the last call is in flight once it returned)
+                large.land.fill_(float("nan"))
+            runs.append(mega.forward(x, weights, ids).clone())
+        torch.cuda.synchronize()
+        _STATE["beat"] = time.monotonic()
+        if combine == "sdma":
+            posted[combine] = int(large.sdma.sent.sum()) - sent
+        return [r.view(torch.int16) for r in runs]
+
+    def differ(a, b):
+        return _all_max((a != b).sum())
+
+    failures = []
+    for name, weights, others in (
+        ("top-k weights", wts, combines[1:]),
+        ("one live slot", one_hot, combines),
+    ):
+        first = "atomic" if name == "one live slot" else combines[0]
+        want = bits(first, weights)
+        if first != "atomic" and differ(want[0], want[1]):
+            failures.append(f"{name}: {first} differs between two runs")
+        for combine in others:
+            got = bits(combine, weights)
+            for run in got:
+                n = differ(want[0], run)
+                if n:
+                    failures.append(
+                        f"{name}: {combine} differs from {first} in {n:.0f} elements"
+                    )
+    mega.set_large_m_combine("atomic")
+    # A route to another rank's expert comes back in an SDMA put, unless its block is one
+    # of the last of its queue (none is on the layers built by _ship_everything).
+    puts = 0
+    if "sdma" in combines:
+        puts = _all_max(posted["sdma"])
+        leaves = (ids >= 0) & (ids < E) & (ids // E_LOCAL != rank)
+        if _all_max(leaves.any()) and not large.tail_blocks and not puts:
+            failures.append("sdma posted no SDMA put")
+    assert not failures, f"landing combines {tokens} {routing}: {failures}"
+    if rank == 0:
+        aiter.logger.info(
+            "landing combines %s %s %s: the same bits ('store' == 'sdma'; every "
+            "combine with one live slot per row); most SDMA puts of a rank in two "
+            "calls: %d",
+            combines,
+            tokens,
+            routing,
+            puts,
+        )
 
 
 def test_nan_rows_in_two_stage_block():
@@ -531,7 +654,7 @@ def test_nan_rows_in_two_stage_block():
     if rank == 0:
         x[:, 5] = float("nan")
     stale = _make_inputs(tokens, rank, seed + 1, padding=False)
-    paths = ["main", "main pq", "large", "large pq", "small"]
+    paths = ["main", "main pq", "large", "large pq", "small"] + _combine_paths()
     _run_paths(tokens, paths, (x, wts, ids), stale, False, {})
 
 
@@ -576,7 +699,7 @@ def test_tiny_activations(weights):
     ``forward`` and the ``pq`` paths take aiter's per_1x128 quant)."""
     rank, layers = _STATE["rank"], _STATE["layers"]
     tokens = WORLD_TOKENS[WORLD][0]
-    every = ["main", "main pq", "large", "large pq", "small"]
+    every = ["main", "main pq", "large", "large pq", "small"] + _combine_paths()
     cases = ((0, -64, 120, every), (-123, 123, 0, ["main", "small"]))
     for x_gain, w1_gain, w2_gain, paths in cases:
         scaled = _scaled_weights(weights, w1_gain, w2_gain)
@@ -720,6 +843,7 @@ def _worker(rank, port, args):
         from aiter.ops.flydsl.kernels.mega_moe_gfx942 import MegaMoEGfx942
 
         quant = _STATE["quant"] = args.quant
+        _STATE["combines"] = tuple(c for c in COMBINES if c in args.combine)
         if quant == "a8w4":
             test_prepare_weights_checks()
         weights, ref_weights = _make_weights(rank, quant)
@@ -727,15 +851,20 @@ def _worker(rank, port, args):
             *weights, w1_gate_up_interleaved=False, quant=quant
         )
         _STATE.update(rank=rank, ref_weights=ref_weights)
-        _STATE["layers"] = {
-            "large": _layer(rank, weights, MTPR, small=True, large=True),
-            "main": _layer(rank, weights, MTPR, small=False, large=False),
-        }
+        # These cases fill only a few blocks per queue: ship them all, so that the graph
+        # replays and the edge cases below run through SDMA as well.
+        with _ship_everything():
+            _STATE["layers"] = {
+                "large": _layer(rank, weights, MTPR, small=True, large=True),
+                "main": _layer(rank, weights, MTPR, small=False, large=False),
+            }
         test_input_checks()
         test_nan_rows_in_two_stage_block()
         test_small_m_below_one_m_tile(weights)
         test_tiny_activations(weights)
         test_capacity_checked_before_allocation(weights)
+        for tokens in args.tokens:
+            test_landing_combines(tokens)
         rows = [
             test_mega_moe_gfx942(tokens, graph)
             for tokens, graph in itertools.product(args.tokens, args.graph)
@@ -748,6 +877,8 @@ def _worker(rank, port, args):
                 "large": _layer(rank, weights, mtpr, small=False, large=True),
                 "main": _layer(rank, weights, mtpr, small=False, large=False),
             }
+            for routing in args.routing:
+                test_landing_combines((mtpr,) * WORLD, routing)
             rows += [
                 test_mega_moe_gfx942_capacity(mtpr, routing) for routing in args.routing
             ]
@@ -819,6 +950,16 @@ def main():
         choices=["uniform", "all_to_one"],
         default=["uniform", "all_to_one"],
         help="routing of the full-capacity calls",
+    )
+    parser.add_argument(
+        "-c",
+        "--combine",
+        nargs="*",
+        choices=["store", "sdma"],
+        default=[],
+        help="also run large_M's landing combines (large_m/sdma.py; sdma: MORI with "
+        "SDMA) as the paths 'large store' / 'large sdma', and compare the combines "
+        "bit by bit",
     )
     args = parser.parse_args()
     _use_model(args.model, args.world)
