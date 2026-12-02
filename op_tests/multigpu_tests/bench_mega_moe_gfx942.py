@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026, Advanced Micro Devices, Inc. All rights reserved.
-"""MegaMoEGfx942's MoE time in sglang's steps: DeepSeek-V4-Flash, EP8 on 8 x MI300X.
+"""MegaMoEGfx942's MoE time in sglang's steps, EP8 on 8 x MI300X. The layer is
+DeepSeek-V4.1-Flash's by default (``--model``); the steps are the ones sglang runs for
+DeepSeek-V4-Flash, the model it serves with megamoe today.
 
 sglang (``--moe-a2a-backend megamoe``, 8 DP attention ranks, EAGLE with 4 draft tokens)
 calls the layer once per MoE layer (43) of every step, and its MTP layer's MoE three
@@ -17,10 +19,10 @@ This bench replays those calls:
 
 Each call is timed alone, as in sglang, where attention runs between two MoE layers:
 L2 and MALL flushed by a 512 MiB read, the experts one of ``--copies`` copies (rotated;
-a layer's experts are 384 MiB per rank, more than the MALL), the ranks aligned by a GPU
-spin and an all-reduce, CUDA events around the call, the slowest rank's time (the
-median of ``--rounds``). The configurations run each call back to back, in alternating
-order:
+DeepSeek-V4.1-Flash's a8w4 experts are 810 MiB per rank, more than the MALL), the ranks
+aligned by a GPU spin and an all-reduce, CUDA events around the call, the slowest rank's
+time (the median of ``--rounds``). The configurations run each call back to back, in
+alternating order:
 
 - sglang: decode steps on small_M, extend steps on large_M (what sglang runs)
 - main128+large: decode steps on the main path at the decode capacity (sglang before
@@ -34,6 +36,11 @@ order:
   route's row, straight into its source rank's landing buffer or through MORI's SDMA
   copy engines, and the source rank sums each token's rows). ``--mtpr`` sets large_M's
   max_tok_per_rank, the AITER_MEGA_GFX942_SDMA_* variables its knobs
+
+``--model`` picks the MoE layer (``MODELS`` of test_mega_moe_gfx942.py; the default is
+DeepSeek-V4.1-Flash). The step mix (43 layers, the MTP calls) stays DeepSeek-V4-Flash's
+on sglang. A trace must be a recording of the model ``--model`` names: its ids index
+that model's experts.
 
 To record a trace, serve with the recorder and an admin key (the recorder copies every
 step's ids to the host, which slows the server down; with EAGLE, its per-token gatherer
@@ -49,7 +56,8 @@ must skip the MTP layer, which has no layer index):
 
 then
 
-    python3 op_tests/multigpu_tests/bench_mega_moe_gfx942.py --trace /tmp/edr
+    python3 op_tests/multigpu_tests/bench_mega_moe_gfx942.py --trace /tmp/edr \\
+        --model DeepSeek-V4-Flash
 """
 
 import argparse
@@ -61,10 +69,13 @@ import os
 os.environ.setdefault("MORI_SHMEM_HEAP_SIZE", "8G")
 
 import pandas as pd
+import test_mega_moe_gfx942 as tm
 import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 from test_mega_moe_gfx942 import (
+    DEFAULT_MODEL,
+    MODELS,
     SWIGLU_LIMIT,
     TOPK,
     WORLD,
@@ -99,6 +110,14 @@ CONFIGS = {
 COMBINES = ("atomic", "store", "sdma")
 OPTIONAL_CONFIGS = ("sglang+store", "sglang+sdma")
 SPIN = 2_000_000  # GPU cycles each rank spins before the aligning all-reduce
+
+
+def _use_model(name):
+    """Point the layer shape (H, I, E, TOPK, SWIGLU_LIMIT) at ``name``'s, here and in
+    the test module, whose _make_weights and _skip_reason read its own."""
+    global H, I, E, TOPK, SWIGLU_LIMIT
+    tm._use_model(name)
+    H, I, E, TOPK, SWIGLU_LIMIT = tm.H, tm.I, tm.E, tm.TOPK, tm.SWIGLU_LIMIT
 
 
 def _trace_steps(path, rank):
@@ -170,6 +189,7 @@ def _calls(steps, mtp):
 
 
 def _worker(rank, port, args):
+    _use_model(args.model)
     os.environ["MASTER_ADDR"], os.environ["MASTER_PORT"] = "localhost", str(port)
     torch.cuda.set_device(rank)
     device = torch.device("cuda", rank)
@@ -374,6 +394,12 @@ def main():
         "-q", "--quant", choices=["a8w4", "a8w8"], default="a8w4", help="experts"
     )
     parser.add_argument(
+        "--model",
+        choices=list(MODELS),
+        default=DEFAULT_MODEL,
+        help="whose MoE layer (a --trace must be a recording of the same model)",
+    )
+    parser.add_argument(
         "--trace",
         help="directory of an sglang per-token expert recorder dump (one file per "
         "rank); without it, --cases",
@@ -431,7 +457,8 @@ def main():
     )
     parser.add_argument("--csv", help="save the time of every call to this file")
     args = parser.parse_args()
-    reason = _skip_reason(args.quant)
+    _use_model(args.model)
+    reason = _skip_reason(args.quant, args.model)
     if reason:
         aiter.logger.warning("bench_mega_moe_gfx942 skipped: %s", reason)
         return

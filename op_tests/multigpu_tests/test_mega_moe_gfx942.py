@@ -3,16 +3,16 @@
 """MegaMoEGfx942 (the gfx942 EP4 / EP8 a8w4 / a8w8 MegaMoE) accuracy and performance on 8
 (or, with ``--world 4``, 4) GPUs.
 
-The layer is DeepSeek-V4-Flash's MoE: H 4096, I 2048, 256 experts (32 per rank, 64 on 4
-ranks), top-6, silu with swiglu_limit 10. Every output is checked against an fp32 reference
-with the clamp. An instance holds either the main path or large_M, so the test builds
+The layer is DeepSeek-V4.1-Flash's MoE: H 5120, I 2304, 384 experts (48 per rank, 96 on
+4 ranks), top-6, silu with swiglu_limit 10. Every output is checked against an fp32
+reference with the clamp. An instance holds either the main path or large_M, so the test builds
 one of each; small_M runs on the large_M one (the small kernel for a8w4, the main path
 at the small-input capacity for a8w8).
 ``--quant a8w8`` runs the layer on FP8 128x128 block-scale experts instead of MXFP4
 ones; some of their blocks have scale 0 over non-zero bytes (they must contribute
 nothing).
 ``--model`` takes another model's MoE layer over the ranks (``MODELS``):
-DeepSeek-V4.1-Flash (H 5120, I 2304, 384 experts, top-6, silu with swiglu_limit 10),
+DeepSeek-V4-Flash (H 4096, I 2048, 256 experts, top-6, silu with swiglu_limit 10),
 MiMo-V2.6-Flash (H 4096, I 2048, 256 experts, top-8, silu) or Kimi-K3 (routed experts
 in its 3584-wide latent space: H 3584, I 3072, 896 experts, top-16, SiTUv2 with beta 4
 and linear_beta 25). A layer that ``eligible()`` does not take is skipped.
@@ -52,7 +52,7 @@ The test spawns its 8 processes (``--world 4``: 4, on GPUs 0-3 of HIP_VISIBLE_DE
 
     python3 op_tests/multigpu_tests/test_mega_moe_gfx942.py
     HIP_VISIBLE_DEVICES=2,3,4,5 python3 op_tests/multigpu_tests/test_mega_moe_gfx942.py \\
-        --world 4 --model DeepSeek-V4.1-Flash
+        --world 4 --model DeepSeek-V4-Flash
 """
 
 import argparse
@@ -100,7 +100,8 @@ MODELS = {
     "Kimi-K3": (3584, 3072, 896, 16, "situv2", 0.0),
 }
 SITU_BETA, SITU_LINEAR_BETA = 4.0, 25.0  # Kimi-K3's SiTUv2
-H, I, E, TOPK, ACT, SWIGLU_LIMIT = MODELS["DeepSeek-V4-Flash"]
+DEFAULT_MODEL = "DeepSeek-V4.1-Flash"
+H, I, E, TOPK, ACT, SWIGLU_LIMIT = MODELS[DEFAULT_MODEL]
 E_LOCAL = E // WORLD
 # Not a power of two: max_tok_per_rank is a hard limit below the capacity (1024).
 MTPR, SMALL_MTPR = 1000, 128
@@ -164,7 +165,7 @@ def _use_model(name, world=None):
     E_LOCAL = E // WORLD
 
 
-def _skip_reason(quant, model="DeepSeek-V4-Flash"):
+def _skip_reason(quant, model=DEFAULT_MODEL):
     gfx = get_gfx_runtime()
     if gfx != "gfx942":
         return f"MegaMoEGfx942 runs on gfx942, this is {gfx}"
@@ -914,7 +915,7 @@ def main():
     parser.add_argument(
         "--model",
         choices=list(MODELS),
-        default="DeepSeek-V4-Flash",
+        default=DEFAULT_MODEL,
         help="whose MoE layer, split over the ranks",
     )
     parser.add_argument(
