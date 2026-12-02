@@ -57,6 +57,47 @@ aiter 给 TP 版 MegaMoE 写的 `SdmaComm` 是同样的组合（它的数据放�
 
 **源码事实**：MORI 的 SDMA 信号槽本身是用 `hipMalloc` 加 hipIpc 共享的，不是 VMM 窗口。按这里的参数建 communicator 时，MORI 只预留一段地址空间，不建窗口（它只在需要 GDA 信号、计数器或 barrier 时才建）。
 
+MORI 里有三种“让别的 GPU 能直接读写的显存”，名字容易混，这里用到的是第一种：
+
+| | `mori.shmem` 对称堆 | CCO 窗口 | torch 对称内存的 MORI 后端 |
+|---|---|---|---|
+| 怎么用 | `mori_shmem_create_tensor` | `Communicator.alloc_mem` 加 `register_window` | `symm_mem.set_backend("MORI")` 后 `symm_mem.empty`、`rendezvous` |
+| 显存怎么分配 | 初始化时每个 rank 申请一整块堆（默认模式），缓冲区从里面切 | HIP VMM | HIP VMM，由 torch 持有 |
+| 对端怎么映射 | hipIpc 句柄 | 映射进 CCO 的统一地址空间 | `rendezvous` 时注册成 CCO 窗口，所以底下就是第二种 |
+| 对端地址怎么来 | `shmem_ptr_p2p` | 窗口基址加 rank 号乘固定步长 | `buffer_ptrs`，就是 CCO 算出的地址 |
+| 受 2.3 开头那个内核问题影响 | 否 | 是 | 是 |
+| 谁在用 | 上游的 gfx942 MegaMoE，这个分支 | MORI 的 SDMA 示例（教程例 7、10 到 12），aiter 的跨节点 MegaMoE | 教程例 9；需要 torch 2.9 以上 |
+
+教程例 8 是另一种组合：用 torch 默认选用的对称内存后端分配，再用 `register_external_window` 注册成 CCO 窗口。
+
+### 2.4 把缓冲区换成 CCO 窗口，会不会让 SDMA 更快
+
+不会。有两条证据。
+
+**源码事实**：窗口版的 put 只是把“窗口加偏移”解析成两个地址，然后调用地址版的 put。C++ 里 `ccoSdma::put` 直接转给 `putPtr`（`include/mori/cco/cco.hpp`），FlyDSL 的封装也一样（`mori/cco/device/flydsl/handles.py`）。这个分支链接的 `cco_sdma_put_ptr_rsig__thread` 就是 `putPtr` 的一个实例。所以拷贝引擎收到的命令完全相同，区别只在两个地址背后的显存是怎么分配、怎么共享的。
+
+**本机实测**（8 × MI355X，不是 gfx942）：`op_tests/multigpu_tests/bench_sdma_backends.py` 用同一个 kernel 在不同来源的显存之间做同样的 put。8 个 rank 同时互发，每个对端连发 8 个 put（轮流发在 2 个队列上），每格是 100 次的平均，单位是每条链路 GB/s：
+
+| 每次 put | CCO 窗口到 CCO 窗口 | 对称堆到对称堆 | 普通显存到对称堆（本分支的组合） | 普通显存到 CCO 窗口 |
+|---|---|---|---|---|
+| 0.25 MiB | 26.6 | 27.0 | 26.8 | 26.6 |
+| 0.5 MiB | 37.1 | 37.4 | 37.2 | 37.1 |
+| 1 MiB | 45.3 | 45.6 | 45.4 | 45.2 |
+| 2 MiB | 50.7 | 50.9 | 50.8 | 50.8 |
+| 4 MiB | 55.6 | 55.7 | 55.7 | 55.6 |
+
+四种组合在每个尺寸上最多相差 1.5%，重复一遍的结果和上表相差不超过 0.2。torch 对称内存的 MORI 后端没有测：测试环境里没有编出它的扩展。按 MORI 自己的说明，它底下就是 CCO 窗口。
+
+所以“数据放在哪种内存里”对 SDMA 的速度没有影响。换成 CCO 窗口只会多出 2.3 说的风险，这是没有做“整个 MegaMoE 搬进 CCO”这个对比的原因。如果以后因为别的理由要换（比如跨节点，或者和 torch 对称内存互通），改动只在主机端：这个包里接触 `mori.shmem` 的只有 `host.py` 的 `symmetric()`、`peer_table()` 两个函数和三处 `shmem_barrier_all()`，kernel 拿到的都是地址，不用动。
+
+CCO 的 SDMA 接口里还有几样这个分支没用的东西，它们也改变不了量级：
+
+- **引擎侧等待**（`post_wait_mem_put_ptr`，教程例 12）：把“等一个标志再搬”交给拷贝引擎。MORI 在 gfx950 上量到的差别是每次固定 1.5 到 3 微秒，它自己的结论是“真正的好处是没有计算单元在等”。这条路径里本来就没有计算单元在等，发 put 的是刚算完那个单元的 workgroup。能省的只有它发货的那几微秒，代价是标志要放进 CCO 窗口，put 的地址和长度也要提前在规划时算好。
+- **攒一批再敲门铃**（Aggregate 加 commit）：同一个队列连发多个 put 时才有用。这里每个单元对每个对端只发一个。
+- **一个命令两个目的地**（`put_broadcast`）：MORI 量到目的地在对端时反而更慢。
+
+在 MI300X 上想亲自确认这一节，直接跑上面那个脚本。它顺带能查 2.3 说的内核问题：按 known-issues 讲的机理，有问题的机器上目的地在 CCO 窗口里的两列应当掉到 PCIe 的水平，对称堆那两列不受影响。这一点我没有见过实际的样子：做测量的这台机器是 6.8 内核，两种内存的数字一样，应当没有这个问题（容器里看不到内核的配置文件）。
+
 ## 3. 三种合并方式
 
 | | `atomic`（默认） | `store` | `sdma` |
@@ -179,6 +220,7 @@ mega kernel 有 8 个任务队列，每个队列负责连续的一段排序块�
 | `mega_moe.py` | `MegaMoEGfx942(large_m_combine=...)`、`set_large_m_combine`、环境变量默认值 |
 | `op_tests/multigpu_tests/test_mega_moe_gfx942.py` | `--combine store sdma`：新方式作为额外路径参加现有全部用例，并新增逐位对比 |
 | `op_tests/multigpu_tests/bench_mega_moe_gfx942.py` | 新配置 `sglang+store`、`sglang+sdma`，`--mtpr` |
+| `op_tests/multigpu_tests/bench_sdma_backends.py`（新） | 同样的 SDMA put 在对称堆、CCO 窗口、普通显存之间的带宽对比（2.4 节）。不依赖 MegaMoE |
 
 链接的 MORI 设备函数只有两个，和 aiter 现有的 SDMA 用法相同：`cco_sdma_put_ptr_rsig__thread` 和 `cco_sdma_signal_slot`。
 
@@ -225,6 +267,12 @@ top-8 是上表的 4/3，DeepSeek-V4.1-Flash（H = 5120）是 5/4。落地缓冲
 - EP 的各个 rank 就是 torch.distributed 的 world（sglang 和测试脚本都是这样）。
 - `MORI_SHMEM_HEAP_SIZE` 够大（见上表；测试脚本默认设 16G）。
 
+可以先花一分钟看这台机器上 SDMA 本身的带宽，以及 CCO 窗口有没有 2.3 说的内核问题（不需要 gfx942 的 kernel，任何 8 卡机器都能跑）：
+
+```bash
+python3 op_tests/multigpu_tests/bench_sdma_backends.py
+```
+
 第一步，正确性。新方式会参加现有的每一个用例（和 fp32 参考值比，容差不变），另有逐位对比：
 
 ```bash
@@ -262,6 +310,8 @@ python3 op_tests/multigpu_tests/bench_mega_moe_gfx942.py \
 - 普通权重下，新方式和 `atomic` 只差舍入（最大偏差是行均方根的 7%，`atomic` 自己两次运行之间能差到 19%）；新方式两次运行逐位相同；没有路由的行输出全零。
 - 覆盖的情形：三个模型的层（DeepSeek-V4-Flash、DeepSeek-V4.1-Flash、MiMo-V2.6-Flash 的 top-8）；EP8 和 EP4；a8w4 和 a8w8；各 rank 行数不等、有空 rank、有 padding 行；全部路由压到 rank 0（触发发送缓冲区回退）；容量 1000 到 16384（后者是宽地址 kernel）；`SHIP_BLOCKS` 2 到 16、`TAIL_BLOCKS` 0 到 8、`QUEUES` 1 到 8、`SEND_SLACK` 0.25 和 7；两个实例共用 SDMA 队列；连续多次调用。每种参数组合都在“全部走 SDMA”和默认尾部设置下各跑过。
 - PR 自带的测试脚本加 `--combine store sdma` 完整跑通，包括 CUDA graph 捕获和回放。这一项是用一个不在分支里的本机脚本跑的，它把和 fp32 参考值比较的容差关掉了，原因同上。bench 脚本的新配置也跑通了。
+
+**SDMA 的速度和内存来源无关**，同一台 MI355X 上量的，见 2.4 节。
 
 **按 gfx942 目标编译通过（只编译不运行）。** 用 FlyDSL 的 `COMPILE_ONLY` 加 `FLYDSL_GPU_ARCH=gfx942`，MORI 的设备 bitcode 也按 gfx942 生成。三个模型的层、两种权重格式、宽窄地址、EP8 和 EP4，mega kernel 一共编了 45 个变体。对比汇编：
 
@@ -322,3 +372,5 @@ python3 op_tests/multigpu_tests/bench_mega_moe_gfx942.py \
 3. 收尾改用 16 字节的写，减少指令数。
 4. 按调用规模自动选方式：所有 rank 在 `ep_prep` 之后都知道完整的计数矩阵，可以在显存里做一个一致的决定，让不该跑的那个 kernel 空转退出。
 5. FP8 回传：字节减半，对 `sdma` 和 `store` 都有效。这次按要求没做。
+
+不在这个单子上的：把缓冲区搬进 CCO 窗口，以及改用引擎侧等待。理由在 2.4 节。
