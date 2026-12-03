@@ -2,11 +2,15 @@
 
 设计文档。对应分支 `gfx942_megamoe_cco`：在 aiter main 上先 cherry-pick 了 PR #8530 的 30 个提交，再加上本文描述的改动。
 
-**状态（2026-12-02）**：在一台 8 × MI300X（gfx942）的机器上实测过，层是 DeepSeek-V4.1-Flash。正确性：PR 自带的测试加上两种新方式全部通过，没有改代码（第 14 节）。性能：**在这台机器上两种新方式都没有收益。** a8w4、每 rank 2048 到 8192 行时，`sdma` 比现在的原子加慢 2% 到 5%，`store` 慢 1% 到 2%；到 16384 行 `sdma` 才比原子加快 1% 左右。a8w8 时 `sdma` 在 8192 行上快 1% 左右，到 16384 行又不快了（第 15 节）。默认行为不变，新路径要显式打开。第 14 节逐条列出验证了什么、没验证什么。
+**状态（2026-12-02）**：在一台 8 × MI300X（gfx942）的机器上实测过，层是 DeepSeek-V4.1-Flash。正确性：PR 自带的测试加上两种新方式全部通过，没有改代码（第 14 节）。性能：**在这台机器上两种新方式都没有收益。** a8w4、每 rank 2048 到 8192 行时，`sdma` 比现在的原子加慢 2% 到 5%，`store` 慢 1% 到 2%；到 16384 行 `sdma` 才比原子加快 1% 左右。a8w8 时 `sdma` 在 8192 行上快 1% 左右，到 16384 行又不快了（第 15 节）。把缓冲区从对称堆换成 CCO 窗口也试过，速度一样，显存没有省，同样没有收益（第 17 节）。默认行为不变，新路径要显式打开。第 14 节逐条列出验证了什么、没验证什么。
 
 **数据来源**：本文的实测数字都来自这台 MI300X（Linux 6.8，ROCm 7.2.0，amd_mori 1.2.5）。第 13 节建议的测量，除了第三步（sglang 里试，DeepSeek-V4.1-Flash 目前做不了）和带 trace 的 bench，都在它上面做了。早先版本里在 MI355X 上伪装架构做的功能验证和顺带量到的数字，已经被这些实测取代，不再保留。引用别处在 MI355X 上的测量（MORI 的文档和教程、aiter #7196）时在原处注明，只作参照。
 
-**2026-12-02 的修订**：测试脚本和 bench 脚本默认的层换成 DeepSeek-V4.1-Flash。文档新增或重写的是：2.3（CCO 怎么预留地址、什么时候才占显存，带一个能直接跑的脚本和实测输出）、2.5（不采用 CCO 窗口的理由，以及在 MI300X 上把缓冲区搬进 CCO 窗口的对比实验）、2.6（分发要不要用 SDMA，以及 MI300X 上的生产者探针）、第 11 节里 `MORI_ENABLE_SDMA` 的说明。
+**2026-12-02 的修订**：测试脚本和 bench 脚本默认的层换成 DeepSeek-V4.1-Flash。文档新增或重写的是：2.3（CCO 怎么预留地址、什么时候才占显存，带一个能直接跑的脚本和实测输出）、2.5（不采用 CCO 窗口的理由，以及在 MI300X 上把缓冲区搬进 CCO 窗口的对比实验的摘要）、2.6（分发要不要用 SDMA，以及 MI300X 上的生产者探针）、第 11 节里 `MORI_ENABLE_SDMA` 的说明。
+
+**2026-12-03 的修订**：新增第 17 节（附录），收齐“把缓冲区搬进 CCO 窗口”这个实验的材料：补丁的 diff 全文、跑法，以及正确性、速度、显存的全部数字。结论是在这台 MI300X 上换成 CCO 窗口没有收益。2.5 末尾原来的实验小节缩成摘要。
+
+**范围**：目前只关注 kernel 本身的性能，也就是算子级的测试和 bench。sglang 框架里的集成测试（第 13 节第三步）先不做。
 
 **模型**：本文的流量、内存和命令都按 DeepSeek-V4.1-Flash 的层来写：H = 5120，I = 2304，384 个专家，top-6，EP8 时每个 rank 48 个专家。两个脚本的默认值也是它。引用别处在其他层上量的数据时，在原处注明。
 
@@ -20,7 +24,7 @@ large_M（大批量路径）现在的合并是：gemm2 的收尾把每条路由�
 没做的：
 
 - **FP8 回传**：按要求不做，回传的仍是 BF16。
-- **把缓冲区搬进 CCO 窗口**：没做，理由集中在 2.5（背景在 2.3、2.4）。本文说的“用 CCO”只指向 MORI 的 CCO communicator 借 SDMA 队列和信号槽。
+- **把缓冲区搬进 CCO 窗口**：没做，理由集中在 2.5（背景在 2.3、2.4）。在 MI300X 上用一个不合入的补丁试过一次，没有收益，补丁和数据在第 17 节。本文说的“用 CCO”只指向 MORI 的 CCO communicator 借 SDMA 队列和信号槽。
 - **分发（dispatch）那一半**：不动，仍是生产者 workgroup 直接写对端。要不要也换成 SDMA，结论和依据见 2.6。
 - **主路径和 small_M**：不动。
 
@@ -289,7 +293,7 @@ $ torchrun --standalone --nproc_per_node=2 cco_reserve_commit.py --shmem
 
 四种组合在每个尺寸上最多相差 1.2%；另外跑的几遍（包括这一版代码上的两遍）和上表相差不超过 0.5 GB/s，落错位置的字节数都是 0。torch 对称内存的 MORI 后端没有测：测试环境的 torch 里没有注册它（`SymmetricMemory does not find allocation backend MORI`）。按 MORI 自己的说明，它底下就是 CCO 窗口。
 
-所以“数据放在哪种内存里”对 SDMA 的速度没有影响。这是分支里没有把缓冲区搬进 CCO 窗口的原因之一，其余的见 2.5；在这台机器上把整个 MegaMoE 搬进 CCO 窗口做的对比实验也在那里。
+所以“数据放在哪种内存里”对 SDMA 的速度没有影响。这是分支里没有把缓冲区搬进 CCO 窗口的原因之一，其余的见 2.5；在这台机器上把整个 MegaMoE 搬进 CCO 窗口做的对比实验在第 17 节。
 
 CCO 的 SDMA 接口里还有几样这个分支没用的东西，它们也改变不了量级：
 
@@ -303,16 +307,16 @@ CCO 的 SDMA 接口里还有几样这个分支没用的东西，它们也改变�
 - MORI 自带的探针（known-issues 里的 `vmm_peer_probe.cpp`）：在一张卡上分配 8 GB 的 VMM 内存，授权给另一张卡的前后，显存占用都是 +8.49 GB。
 - 8 个进程各建一个 4 GiB 的 CCO 窗口（用一个不在分支里的脚本），在各个对端映射它的前后看每张卡的显存：映射之后没有一张卡的显存减少，主机可用内存只少了 0.4 GiB，是映射本身的页表，不是窗口的 32 GiB。这时每张卡的 GTT 计数会涨 7 个窗口的大小，那是导入方的记账，背后没有主机内存，不能当作出问题的迹象。
 
-所以这台机器可以放心地把 MegaMoE 的缓冲区放进 CCO 窗口做对比，结果在 2.5 末尾。
+所以这台机器可以放心地把 MegaMoE 的缓冲区放进 CCO 窗口做对比，结果在第 17 节（摘要在 2.5 末尾）。
 
 ### 2.5 不采用 CCO 窗口的理由
 
-先分清两样东西。**CCO communicator** 这个分支是用的：SDMA 队列和信号槽都向它借。**CCO 窗口**（用 HIP VMM 分配、映射进统一地址空间的显存，也叫 CCO VMM）没有用：数据都留在 `mori.shmem` 对称堆和普通显存里。这一节把“为什么不把数据搬进 CCO 窗口”的理由集中列出来，2.3 和 2.4 是依据。做实测的这台 MI300X 能跑 CCO 窗口，所以另外做了一个实验：把三条路径的缓冲区整个搬进 CCO 窗口，和对称堆对比。实验的做法和数字在本节末尾，下面各条里引用它的结论。
+先分清两样东西。**CCO communicator** 这个分支是用的：SDMA 队列和信号槽都向它借。**CCO 窗口**（用 HIP VMM 分配、映射进统一地址空间的显存，也叫 CCO VMM）没有用：数据都留在 `mori.shmem` 对称堆和普通显存里。这一节把“为什么不把数据搬进 CCO 窗口”的理由集中列出来，2.3 和 2.4 是依据。做实测的这台 MI300X 能跑 CCO 窗口，所以另外做了一个实验：把三条路径的缓冲区整个搬进 CCO 窗口，和对称堆对比。实验的补丁、跑法和全部数字在第 17 节，摘要在本节末尾，下面各条里引用它的结论。
 
 | | 理由 | 依据 | 性质 |
 |---|---|---|---|
 | 1 | 要的功能都不依赖 CCO 窗口 | SDMA 的 put 只认两个地址；gemm1 直接读对端写进来的缓冲区、gemm2 直接写对端，对称堆上已经是这样 | 源码事实 |
-| 2 | 速度没有差别 | 2.4 的实测；本节末尾的实验 | MI300X 上的实测 |
+| 2 | 速度没有差别 | 2.4 的实测；第 17 节的实验 | MI300X 上的实测 |
 | 3 | 多出对内核、驱动、ROCm 版本的要求 | MORI 的 known-issues；三个问题里这台 MI300X 碰到一个 | 文档，加 MI300X 上的实测 |
 | 4 | 要动已经跑通的路径 | 上游三条路径都建在对称堆上 | 判断 |
 | 5 | 它真正的好处只有显存管理，对这个包分量不大 | 第 12 节的内存表；2.3 的实测 | 判断 |
@@ -325,54 +329,35 @@ CCO 的 SDMA 接口里还有几样这个分支没用的东西，它们也改变�
 **2. 速度没有差别。**
 
 - SDMA：2.4 的表（MI300X），四种内存组合在每个尺寸上最多差 1.2%。
-- kernel 直接读写对端：本节末尾的实验（MI300X）。三条路径的缓冲区整个放进 CCO 窗口之后，从 4 个 token 的 decode 调用到每 rank 16384 行的 large_M，时间和放在对称堆里相差不到 1%，在测量噪声以内。
+- kernel 直接读写对端：第 17 节的实验（MI300X）。三条路径的缓冲区整个放进 CCO 窗口之后，从 4 个 token 的 decode 调用到每 rank 16384 行的 large_M，bench 量到的时间和放在对称堆里相差不到 1%，在测量噪声以内。
 - 别处的参照：MORI 的 known-issues 在 8 × MI355X 上量的带宽，对称堆（EPv1）是分发 345、合并 377 GB/s，CCO 窗口（EPv2）是 340、390 GB/s，同样没有差别。
 
 **3. 多出对内核、驱动和 ROCm 版本的要求。** 对称堆走 hipIpc，没有已知问题。CCO 窗口有三个，都记在 MORI 的 known-issues 里（MORI 仓库的 `.claude/skills/known-issues/SKILL.md`）：
 
 - **内核和 amdgpu 驱动的组合。** 用 HIP VMM 分配、再授权给对端的缓冲区，在某些机器上会被钉进主机内存，“写对端”实际变成写主机内存，流量掉到一条 PCIe 的水平。MORI 量到的是 36、54 GB/s（正常是上面的 340、390），也见过 EPv2 直接卡住，过程中没有任何报错。要同时满足两个条件才会中招：内核编译时没开 `CONFIG_DMABUF_MOVE_NOTIFY`，并且装的 amdgpu 驱动带着对这个选项的检查（DKMS 6.16.13 有，一个 7.2.0 的预发布版本没有）。它点名的内核有两个：Ubuntu 22.04 自带的 5.15，和在 MI308X 机器上见到的 Alibaba Cloud Linux 3 的 5.10.134。这是内核的编译选项，不是版本号的问题。查法有三种：那份文档附带的探测程序 `vmm_peer_probe.cpp`（几秒钟）；2.4 的脚本（有问题时目的地在 CCO 窗口的两列会掉下去）；MORI main 建 communicator 时也会顺带看内核有没有 `CONFIG_PCI_P2PDMA`（通常和上面那个选项同有同无），没有就打一条警告。**做实测的这台 MI300X（6.8 内核）没有这个问题**，前两种查法的结果在 2.4 末尾。别的目标机器是不是这种组合，要逐台查。
-- **ROCm 7.0 到 7.2.x：`hipMemSetAccess` 的 bug。** 同一段预留地址里映射了几块大小不同的窗口时，第一块之后的授权报 invalid argument。known-issues 说单节点的 CCO 通常还能过，出问题的是跨节点。**这台 MI300X（ROCm 7.2.0，单节点）用 2.3 的脚本就能复现**：两块大小不同，8 次全部失败。MegaMoE 的缓冲区大小各不相同（第 12 节），在这些 ROCm 版本上要搬进 CCO 窗口，就得先并成一整块再自己切（本节末尾的实验就是这样做的），或者按 known-issues 的办法重编 clr。7.14 起修好了。
-- **ROCm 7.2.x：VMM 的分配不理会“不经缓存”的标志**，CCO 窗口落在普通的显存池里。一个 GPU 轮询别人写进来的标志时要多等，MORI 量到 CCO 的合并因此慢 10 到 15 微秒。mega kernel 里这样的轮询很多（每个块的到达计数、几组握手标志），按这个机理，它们搬进 CCO 窗口后在 7.2.x 上也会变慢。**这台 MI300X（ROCm 7.2.0）上没有量到这个差别**：本节末尾的实验里，4 到 24 个 token 的 decode 调用（small_M 是 160 到 290 微秒，主路径是 190 到 345 微秒）两种内存相差不超过 2 微秒。MORI 那个数字是在别的机器、别的 kernel 上量的，这里没有重现它的条件，原因没有查。对称堆不走 VMM，本来就没有这个问题。7.14 起修好了。
+- **ROCm 7.0 到 7.2.x：`hipMemSetAccess` 的 bug。** 同一段预留地址里映射了几块大小不同的窗口时，第一块之后的授权报 invalid argument。known-issues 说单节点的 CCO 通常还能过，出问题的是跨节点。**这台 MI300X（ROCm 7.2.0，单节点）用 2.3 的脚本就能复现**：两块大小不同，8 次全部失败。MegaMoE 的缓冲区大小各不相同（第 12 节），在这些 ROCm 版本上要搬进 CCO 窗口，就得先并成一整块再自己切（第 17 节的实验就是这样做的），或者按 known-issues 的办法重编 clr。7.14 起修好了。
+- **ROCm 7.2.x：VMM 的分配不理会“不经缓存”的标志**，CCO 窗口落在普通的显存池里。一个 GPU 轮询别人写进来的标志时要多等，MORI 量到 CCO 的合并因此慢 10 到 15 微秒。mega kernel 里这样的轮询很多（每个块的到达计数、几组握手标志），按这个机理，它们搬进 CCO 窗口后在 7.2.x 上也会变慢。**这台 MI300X（ROCm 7.2.0）上没有量到这个差别**：第 17 节的实验里，4 到 24 个 token 的 decode 调用（small_M 是 160 到 290 微秒，主路径是 190 到 345 微秒）两种内存相差不超过 2 微秒。MORI 那个数字是在别的机器、别的 kernel 上量的，这里没有重现它的条件，原因没有查。对称堆不走 VMM，本来就没有这个问题。7.14 起修好了。
 
 这个分支只建 communicator、不建窗口，这三个问题都在窗口那条路径上，所以碰不到：这台 MI300X 就是 ROCm 7.2.0，`sdma` 方式的功能测试全部通过（第 14 节）。
 
-**4. 要动已经跑通的路径。** 上游 gfx942 MegaMoE 的主路径、small_M、large_M 都建在对称堆上，在目标机器上是跑通的。换内存的代码量不大：这个包里接触 `mori.shmem` 的只有 `host.py` 的 `symmetric()`、`peer_table()` 两个函数和三处 `shmem_barrier_all()`，kernel 拿到的都是地址，不用动。本节末尾的实验只改了这两个函数，测试脚本原样通过。但那是一台机器、一个 ROCm 版本上的结果；真要换，三条路径在每种目标机器上都要重新验证，而按第 1、2 条，换不来功能，也换不来速度。
+**4. 要动已经跑通的路径。** 上游 gfx942 MegaMoE 的主路径、small_M、large_M 都建在对称堆上，在目标机器上是跑通的。换内存的代码量不大：这个包里接触 `mori.shmem` 的只有 `host.py` 的 `symmetric()`、`peer_table()` 两个函数和三处 `shmem_barrier_all()`，kernel 拿到的都是地址，不用动。第 17 节的实验只改了这两个函数，测试脚本原样通过。但那是一台机器、一个 ROCm 版本上的结果；真要换，三条路径在每种目标机器上都要重新验证，而按第 1、2 条，换不来功能，也换不来速度。
 
 **5. 它真正的好处只有显存管理，对这个包分量不大。**
 
 - 好处是真的：显存按每次 `alloc_mem` 的大小占，不用在进程启动前用 `MORI_SHMEM_HEAP_SIZE` 估一个总量。对称堆是初始化时占一整块，估小了分配失败，估大了白占。默认的 4 GiB 是 MORI 的默认值，不是 MegaMoE 定的。aiter 的跨节点 MegaMoE 建在 CCO 窗口上，按容量自己算大小，它的文档写明不需要这个环境变量。
 - 对这个包的分量：large_M 的缓冲区在构造时按容量一次分完，之后不增不减，“按需”省下的只是堆里用不到的那部分。DeepSeek-V4.1-Flash、容量 8192、`sdma` 方式要 2.54 GiB 对称堆（第 12 节），默认的 4 GiB 里有 1.5 GiB 用不到；容量 16384 要 5.03 GiB，环境变量非设不可。
 - 归还也不比对称堆强：MI300X 上实测，`close()` 之后驱动报的占用不降，到 communicator 销毁才还（2.3）。
-- 在 ROCm 7.0 到 7.2.x 上“按每个缓冲区的大小占”做不到：受第 3 条里 `hipMemSetAccess` 的限制，同一个 communicator 里申请的几块显存必须一样大（2.3），而 MegaMoE 的缓冲区大小各不相同。本节末尾的实验把它们并成一整块，这一块的大小同样要在分配第一个缓冲区之前定下来，和对称堆的 `MORI_SHMEM_HEAP_SIZE` 是一回事。
+- 在 ROCm 7.0 到 7.2.x 上“按每个缓冲区的大小占”做不到：受第 3 条里 `hipMemSetAccess` 的限制，同一个 communicator 里申请的几块显存必须一样大（2.3），而 MegaMoE 的缓冲区大小各不相同。第 17 节的实验把它们并成一整块，这一块的大小同样要在分配第一个缓冲区之前定下来，和对称堆的 `MORI_SHMEM_HEAP_SIZE` 是一回事。
 
-**在 MI300X 上把缓冲区搬进 CCO 窗口的实验。** 上面第 2 到第 5 条在这台机器上是不是成立，直接试了一遍。环境同第 15 节：8 × MI300X，Linux 6.8，ROCm 7.2.0，amd_mori 1.2.5。
+**在 MI300X 上把缓冲区搬进 CCO 窗口的实验（摘要）。** 上面第 2 到第 5 条在这台机器上是不是成立，直接试了一遍。补丁（diff 全文）、跑法和全部数字在第 17 节，这里只说做法和结果。环境同第 15 节：8 × MI300X，Linux 6.8，ROCm 7.2.0，amd_mori 1.2.5。
 
-做法：一个不在分支里的补丁，只改 `aiter/ops/flydsl/kernels/mega_moe_gfx942/host.py` 一个文件（加了约 120 行）。设一个环境变量之后，`symmetric()` 改成从一块 CCO 窗口里依次切出缓冲区，`peer_table()` 改成按“自己的地址加（对端号 − 自己的号）× 步长”算各 rank 的地址（2.3 的第 4 步）。kernel、三处 `shmem_barrier_all()`、测试脚本和 bench 脚本都没有动。这样主路径、small_M、large_M 的对称缓冲区全部在窗口里，包括 `sdma` 方式下拷贝引擎写入的落地缓冲区；SDMA 队列仍然来自原来那个不建窗口的 communicator。窗口每个 rank 只建一块，在分配第一个缓冲区时建，大小取 `MORI_SHMEM_HEAP_SIZE`，也就是和它替换的堆一样大：这个 ROCm 版本上，同一个 communicator 里第二块大小不同的显存申请不下来（2.3）。
+做法：一个不在分支里的补丁，只改 `host.py` 的 `symmetric()` 和 `peer_table()`。设 `AITER_MEGA_GFX942_MEM=cco` 之后，主路径、small_M、large_M 的对称缓冲区都从每个 rank 的一块 CCO 窗口里切，包括 `sdma` 方式下拷贝引擎写入的落地缓冲区；kernel、测试脚本和 bench 脚本不动。同一份代码，两种内存交替着跑。
 
-正确性：第 13 节第一步的测试（`--combine store sdma`）跑了 6 组配置：DeepSeek-V4.1-Flash 的 a8w4（默认参数、容量 8192、EP4）和 a8w8，DeepSeek-V4-Flash 和 MiMo-V2.6-Flash 的 a8w4。864 项检查全部通过，逐位对比全部相同，`sdma` 发出的 put 个数和缓冲区在对称堆里时一样。
+结果：
 
-速度：同一份代码，两种内存交替着跑第 13 节第二步的 bench。DeepSeek-V4.1-Flash，a8w4，单位是微秒，每格是“对称堆 / CCO 窗口”；容量 8192 是三遍的平均，容量 16384 是两遍的平均：
-
-| 每 rank 行数 | `atomic` | `store` | `sdma` |
-|---|---|---|---|
-| 2048 | 1706 / 1704 | 1736 / 1738 | 1767 / 1761 |
-| 4096 | 2963 / 2982 | 3034 / 3026 | 3028 / 3028 |
-| 8192 | 5202 / 5212 | 5274 / 5282 | 5372 / 5356 |
-| 16384（容量 16384） | 9914 / 9914 | 9980 / 9995 | 9823 / 9833 |
-
-最大的差别是 0.6%（4096 行的 `atomic`），单遍运行和平均值之间本来就能差 0.7%。小调用更容易受“轮询标志变慢”的影响（第 3 条），所以另用 bench 默认的步子组合量了三条路径（两遍的平均，“对称堆 / CCO 窗口”）：
-
-| 调用 | small_M | 主路径（容量 128） | 主路径（容量 8192） | large_M |
-|---|---|---|---|---|
-| decode，每 rank 4 个 token | 160 / 160 | 193 / 192 | 192 / 191 | 393 / 393 |
-| decode，每 rank 16 个 token | 273 / 273 | 318 / 317 | 322 / 322 | 656 / 657 |
-| decode，每 rank 24 个 token | 288 / 289 | 340 / 339 | 345 / 345 | 685 / 685 |
-| extend，每 rank 512 行 | – | – | 672 / 674 | 903 / 902 |
-| extend，每 rank 2048 行 | – | – | 1682 / 1682 | 1531 / 1535 |
-
-（extend 2048 一行是两种步子的平均，其中一种有两个 rank 是空的，所以比上一张表的 2048 行小。）全部 30 个格子里最大的差别是 0.7%，绝对值不超过 6 微秒。分阶段计时（第 15 节的脚本）两种内存各跑了一遍，整次调用相差 −0.6% 到 +1.9%，不超过同一种内存上两遍之间的出入（对称堆上 8192 行的 `atomic` 在三遍里是 5006、5039、5128 微秒）。
-
-显存：bench 建一个实例（容量 8192，`atomic`）时，每张卡的显存峰值在 CCO 窗口取 8 GiB 时比对称堆多 8.0 GiB，因为脚本照常初始化了 8 GiB 的对称堆，只是不再用它。把窗口设成 3 GiB、对称堆设成 1 GiB，比默认少 4.0 GiB。这 4 GiB 不是 CCO 省出来的：窗口和堆一样是先定大小、一次占满。不用 CCO、只把 `MORI_SHMEM_HEAP_SIZE` 设成 3G，实测比默认少 5.0 GiB，比前一种还少 1.0 GiB，就是那块没用上的对称堆。
+- **正确性。** 第 13 节第一步的测试跑了 6 组配置，864 项检查全部通过；`sdma` 发出的 put 个数和缓冲区在对称堆里时逐个相同。
+- **速度。** 三种合并方式在每 rank 2048 到 16384 行上，CCO 窗口相对对称堆是 −0.7% 到 +0.7%（20 个格子，平均相差不到 0.1%），比同一种内存各遍之间的出入（1.2%）还小。三条路径上的小调用（4 到 24 个 token 的 decode，512 和 2048 行的 extend）30 个格子相差不超过 0.7%，其中 decode 调用相差不超过 2 微秒。
+- **显存。** 没有省。窗口和堆一样先定大小、一次占满；用 CCO 窗口时对称堆还得留一小块。不用 CCO、只把 `MORI_SHMEM_HEAP_SIZE` 设小，比换成同样大小的 CCO 窗口还少占 1 GiB。
 
 结论：在这台 MI300X 上，缓冲区放进 CCO 窗口能跑，结果正确，速度和对称堆一样。它没有换来速度，在这个 ROCm 版本上也没有换来显存，所以分支保持对称堆不变。这个结论只对这台机器的组合成立（6.8 内核，ROCm 7.2.0）：第 3 条里的内核问题这里没有，换一台机器要先查。
 
@@ -726,7 +711,7 @@ git checkout $F
 同一台机器上另外跑过的：
 
 - 上一版代码（测试脚本默认的层还是 DeepSeek-V4-Flash 的时候）跑过同一个测试 19 次，2595 项检查全部通过。
-- 把缓冲区搬进 CCO 窗口的实验（2.5 末尾，补丁不在分支里）：6 次运行，864 项检查全部通过。
+- 把缓冲区搬进 CCO 窗口的实验（第 17 节，补丁不在分支里）：6 次运行，864 项检查全部通过。
 - ROCm 7.2.0 上，`sdma` 方式建的 CCO communicator（不建窗口）没有碰到 MORI 已知的 CCO 问题：SDMA 队列每个对端 1 到 8 个都建得起来，`test_mori_smoke.py` 全部通过。
 - 2.4 节的脚本对每种内存组合核对一次搬过去的内容，没有错一个字节；第 13 节第二步和第四步的 bench 都跑完，数字在第 15 节。
 
@@ -744,7 +729,7 @@ git checkout $F
 **没有验证的：**
 
 - MI325X 和 MI308X（4 个 XCD）：一次也没跑过。
-- sglang 端到端，以及带真实路由倾斜的 trace（bench 的 `--trace`）：DeepSeek-V4.1-Flash 还不能在 sglang 里用 megamoe 跑（第 13 节第三步）。实测只有均匀路由和“全部压到 rank 0”两种合成路由。
+- sglang 端到端，以及带真实路由倾斜的 trace（bench 的 `--trace`）：DeepSeek-V4.1-Flash 还不能在 sglang 里用 megamoe 跑（第 13 节第三步），目前也只关注 kernel 本身的性能，框架里的集成测试先不做。实测只有均匀路由和“全部压到 rank 0”两种合成路由。
 - 别的软件版本：只测了 ROCm 7.2.0 加 amd_mori 1.2.5。
 - 有 2.5 第 3 条那个内核问题的机器。这条路径的数据不在 CCO 窗口里，按源码不受影响，但没有在那样的机器上跑过。
 - 长时间运行：每次测试只有几分钟、几千次调用。
@@ -779,7 +764,7 @@ git checkout $F
 | 8192 | 5067 | 5147（+1.6%） | 5178（+2.2%） | 5138（+1.4%） |
 | 16384 | 9924 | 9979（+0.6%） | 9824（−1.0%） | 9921（−0.0%） |
 
-同样的两条命令在 2.5 末尾那个实验里（缓冲区在对称堆的那几遍）又各跑了三遍和两遍。全部加起来，各遍的范围是：
+同样的两条命令在第 17 节那个实验里（缓冲区在对称堆的那几遍）又各跑了三遍和两遍。全部加起来，各遍的范围是：
 
 | 每 rank 行数 | 遍数 | `store` | `sdma` | `atomic` 再测一次 |
 |---|---|---|---|---|
@@ -850,7 +835,7 @@ a8w8 和 a8w4 在大批量上不一样。8192 行时 `sdma` 在三遍里是 −0
 | | `store` | 80 | 76 | 17 | 10 | 9123 | 226 | 331 | 9869 |
 | | `sdma` | 80 | 81 | 17 | 10 | 8935 | 219 | 334 | 9680 |
 
-各栏在不同遍之间也有出入。同样的设置另有两遍（下面不留尾部那一遍里的 `atomic` 和 `store`，以及 2.5 末尾那个实验里对称堆的一遍）：8192 行 `atomic` 的 mega kernel 是 4707 和 4682（上表 4760），收尾是 175 和 172（上表 196）；`store` 的 mega kernel 是 4651 和 4619（上表 4637）；2048 行 `sdma` 的收尾在另一遍里是 99（上表 136）。所以几十微秒的差别不能细读。
+各栏在不同遍之间也有出入。同样的设置另有两遍（下面不留尾部那一遍里的 `atomic` 和 `store`，以及第 17 节那个实验里对称堆的一遍）：8192 行 `atomic` 的 mega kernel 是 4707 和 4682（上表 4760），收尾是 175 和 172（上表 196）；`store` 的 mega kernel 是 4651 和 4619（上表 4637）；2048 行 `sdma` 的收尾在另一遍里是 99（上表 136）。所以几十微秒的差别不能细读。
 
 从这张表能读出：
 
@@ -933,4 +918,396 @@ MI300X 上测完之后的判断（DeepSeek-V4.1-Flash）：按现在的数字，
 
 换一种机器（MI325X、MI308X）结论可能不同，按第 13 节重测一遍只要几分钟。
 
-不在这个单子上的：把缓冲区搬进 CCO 窗口（理由和 MI300X 上的对比实验在 2.5），以及改用引擎侧等待（2.4 末尾）。
+不在这个单子上的：把缓冲区搬进 CCO 窗口（理由在 2.5，MI300X 上的对比实验在第 17 节），以及改用引擎侧等待（2.4 末尾）。
+
+## 17. 附录：把缓冲区搬进 CCO 窗口的实验
+
+2.5 列了不把数据搬进 CCO 窗口的理由。做实测的这台 MI300X 能跑 CCO 窗口（2.4 末尾），所以实际搬了一次：主路径、small_M、large_M 的对称缓冲区全部放进 CCO 窗口，和放在对称堆里对比。这一节是这个实验的全部材料：补丁（17.1）、跑法（17.2）、正确性（17.3）、速度（17.4）、显存（17.5）。
+
+先说结论：**能跑，结果正确，速度和对称堆一样，显存没有省。** 在这台机器上换成 CCO 窗口没有收益，所以分支保持对称堆不变，补丁不合入（17.6）。
+
+环境同第 15 节：8 × MI300X，主机 Linux 6.8，ROCm 7.2.0，torch 2.9.1，amd_mori 1.2.5，FlyDSL 0.5.3。层是 DeepSeek-V4.1-Flash，测试进程都避开了 NUMA balancing（第 13 节的前提）。
+
+本文里和 CCO 窗口有关的实验一共四个，这一节是最后一个：
+
+| 实验 | 代码 | 结果 |
+|---|---|---|
+| CCO 怎么预留地址、什么时候占显存、关掉之后还不还 | 2.3 里的脚本（全文） | 2.3 |
+| SDMA 的带宽和两端是哪种内存有没有关系 | 分支里的 `op_tests/multigpu_tests/bench_sdma_backends.py` | 2.4 |
+| 这台机器上 CCO 窗口会不会落到主机内存里 | 上一行的脚本，MORI 的 `vmm_peer_probe.cpp`，和一个各建一块窗口再看显存和主机内存的小脚本（没有附） | 2.4 末尾 |
+| MegaMoE 的缓冲区整个搬进 CCO 窗口 | 17.1 的补丁 | 17.3 到 17.5 |
+
+### 17.1 补丁
+
+实验用的代码改动全部在下面，对着分支的 `963eeaaff`。只改 `aiter/ops/flydsl/kernels/mega_moe_gfx942/host.py` 一个文件，加 124 行、删 2 行。它不在分支里。
+
+```diff
+--- a/aiter/ops/flydsl/kernels/mega_moe_gfx942/host.py
++++ b/aiter/ops/flydsl/kernels/mega_moe_gfx942/host.py
+@@ -4,14 +4,23 @@
+ compile-time key), launched on the current stream through ``tensor_shim._run_compiled``.
+
+ Every launcher takes raw i64 addresses (``fx.Int64``), i32 / f32 scalars and the
+-stream, so its compiled form depends on the device and the compile-time key only."""
++stream, so its compiled form depends on the device and the compile-time key only.
++
++Experiment (not for merging): ``AITER_MEGA_GFX942_MEM=cco`` takes the symmetric buffers of
++the three paths from one MORI CCO window (HIP VMM memory, ``CcoHeap``) instead of the MORI
++symmetric heap. The kernels are the same: they only ever see addresses."""
+
+ import functools
++import logging
++import os
+
+ import torch
+
+ from ..tensor_shim import _run_compiled, current_stream_arg
+
++_MEM_BACKENDS = ("shmem", "cco")
++_SIZE_UNITS = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
++
+
+ @functools.cache
+ def launcher(builder, device, **key):
+@@ -28,9 +37,115 @@
+     _run_compiled(fn, *raw, current_stream_arg())
+
+
++def mem_backend():
++    """Where the symmetric buffers live: "shmem" (the MORI symmetric heap) or "cco"."""
++    name = os.environ.get("AITER_MEGA_GFX942_MEM", "shmem")
++    if name not in _MEM_BACKENDS:
++        raise ValueError(
++            f"AITER_MEGA_GFX942_MEM={name!r}: expected one of {_MEM_BACKENDS}"
++        )
++    return name
++
++
++def _size(text):
++    """Bytes of a size as MORI_SHMEM_HEAP_SIZE writes it: "8G", "512M", or plain bytes."""
++    text = text.strip().upper().removesuffix("B").removesuffix("I")
++    unit = _SIZE_UNITS.get(text[-1:], 1)
++    return int(float(text[:-1] if unit > 1 else text) * unit)
++
++
++class CcoHeap:
++    """One MORI CCO window per rank, cut up as the symmetric heap is: the same blocks in
++    the same order on every rank, never freed. One window, because on ROCm 7.0 - 7.2.x
++    hipMemSetAccess fails on a second block of another size in the same reservation
++    (MORI's known issues; reproduced on ROCm 7.2.0), and of the heap's size
++    (AITER_MEGA_GFX942_CCO_HEAP, else MORI_SHMEM_HEAP_SIZE, else MORI's 4 GiB), so that it
++    holds what the heap would.
++
++    A peer's address of a block is this rank's address plus (peer - rank) x ``stride``:
++    every rank's window sits at the same offset of its slot of the reservation."""
++
++    _heap = None
++    ALIGN = 4096
++
++    @classmethod
++    def get(cls):
++        """Collective: every rank asks at the same point (its first symmetric buffer)."""
++        if cls._heap is None:
++            cls._heap = cls()
++        return cls._heap
++
++    def __init__(self):
++        import torch.distributed as dist
++        from mori.cco import GDA_CONNECTION_NONE, CCODevCommRequirements, Communicator
++
++        if not dist.is_initialized():
++            raise RuntimeError(
++                "AITER_MEGA_GFX942_MEM=cco takes the EP ranks to be torch.distributed's world"
++            )
++        rank, world = dist.get_rank(), dist.get_world_size()
++        size = _size(
++            os.environ.get("AITER_MEGA_GFX942_CCO_HEAP")
++            or os.environ.get("MORI_SHMEM_HEAP_SIZE")
++            or "4G"
++        )
++        uid = [Communicator.get_unique_id() if rank == 0 else None]
++        dist.broadcast_object_list(uid, src=0)
++        # per_rank_vmm reserves addresses only (MORI rounds it up to 4 GiB); alloc_mem takes the device memory.
++        self.comm = Communicator.init(world, rank, uid[0], per_rank_vmm=size)
++        self.mem = self.comm.alloc_mem(size)
++        self.window = self.comm.register_window(self.mem.ptr, self.mem.size)
++        reqs = CCODevCommRequirements()
++        reqs.gda_connection_type = GDA_CONNECTION_NONE
++        reqs.gda_signal_count = 0
++        reqs.gda_counter_count = 0
++        reqs.sdma_queue_count = 0
++        self.dev_comm = self.comm.create_dev_comm(reqs)
++        self.rank = int(self.dev_comm.lsa_rank)
++        self.stride = int(self.dev_comm.per_rank_size)
++        self.base, self.size, self.used = int(self.mem.ptr), int(self.mem.size), 0
++        self.device = torch.device("cuda", torch.cuda.current_device())
++        if self.rank != rank or int(self.dev_comm.lsa_size) != world:
++            raise RuntimeError(
++                f"AITER_MEGA_GFX942_MEM=cco: MORI sees rank {self.rank} of {self.dev_comm.lsa_size} "
++                f"on this node, torch.distributed rank {rank} of {world}"
++            )
++        logging.getLogger("aiter").info(
++            "mega_moe_gfx942: symmetric buffers in a CCO window of %d MiB (AITER_MEGA_GFX942_MEM=cco), "
++            "%d GiB of addresses per rank",
++            self.size >> 20,
++            self.stride >> 30,
++        )
++
++    def alloc(self, nbytes):
++        """-> the address of ``nbytes`` of the window (the next ones)."""
++        start = -(-self.used // self.ALIGN) * self.ALIGN
++        if start + nbytes > self.size:
++            raise RuntimeError(
++                f"AITER_MEGA_GFX942_MEM=cco: the window of {self.size >> 20} MiB is full "
++                f"({start >> 20} MiB used, {nbytes >> 20} MiB asked): raise "
++                "AITER_MEGA_GFX942_CCO_HEAP (or MORI_SHMEM_HEAP_SIZE)"
++            )
++        self.used = start + nbytes
++        return self.base + start
++
++    def owns(self, ptr):
++        return self.base <= ptr < self.base + self.size
++
++
+ def symmetric(shape, dtype):
+     """A zeroed tensor in the MORI symmetric heap (collective: every rank allocates the
+-    same tensors in the same order)."""
++    same tensors in the same order); in the CCO window with AITER_MEGA_GFX942_MEM=cco."""
++    if mem_backend() == "cco":
++        from mori.tensor_utils import from_gpu_ptr
++
++        heap = CcoHeap.get()
++        shape = tuple(shape)
++        nbytes = torch.Size(shape).numel() * dtype.itemsize
++        with torch.cuda.device(heap.device):
++            t = from_gpu_ptr(heap.alloc(nbytes), shape, dtype)
++        t.zero_()
++        return t
+     from mori.shmem import mori_shmem_create_tensor
+
+     t = mori_shmem_create_tensor(shape, dtype)
+@@ -40,6 +155,13 @@
+
+ def peer_table(t, rank, world_size):
+     """int64 [world_size]: every rank's address of the symmetric tensor ``t``."""
++    heap = CcoHeap._heap
++    if heap is not None and heap.owns(t.data_ptr()):
++        return torch.tensor(
++            [t.data_ptr() + (p - rank) * heap.stride for p in range(world_size)],
++            dtype=torch.int64,
++            device=t.device,
++        )
+     import mori.shmem as ms
+
+     return torch.tensor(
+```
+
+这个补丁做的事：
+
+- **开关。** 环境变量 `AITER_MEGA_GFX942_MEM`：`shmem`（默认）是原来的行为，`cco` 把对称缓冲区放进 CCO 窗口。不设时走的代码和分支相同。
+- **`CcoHeap`：每个 rank 一块窗口**，在分配第一个对称缓冲区时建。走的是 2.3 的前三步：rank 0 取一个 id 广播出去，`Communicator.init` 预留地址，`alloc_mem` 占显存，`register_window` 让各 rank 互相映射。之后的 `create_dev_comm` 只是为了取每格地址的步长（`per_rank_size`）。GDA、信号槽、SDMA 队列都不要，窗口建好后不释放。
+- **`symmetric()`：从窗口里依次切。** 每个缓冲区按 4096 字节对齐，接在上一个后面，不释放。各 rank 按同样的顺序要同样大小的缓冲区（对称堆本来就是这个约定），所以同一个缓冲区在各 rank 的窗口里偏移相同。切出来的地址用 `mori.tensor_utils.from_gpu_ptr` 包成 torch 张量，再清零。
+- **`peer_table()`：对端的地址自己算。** 窗口里的缓冲区，rank p 的地址是“自己的地址加（p − 自己的号）× 步长”（2.3 的第 4 步）。不在窗口里的仍然问 `shmem_ptr_p2p`。
+- **窗口的大小**取 `AITER_MEGA_GFX942_CCO_HEAP`，没设就取 `MORI_SHMEM_HEAP_SIZE`，再没有就是 4G。也就是默认和它替换的堆一样大，原来够用的设置换过来也够用；放不下时报错，提示调这两个变量。
+
+只建一整块窗口、而不是每个缓冲区一块，是因为这台机器的 ROCm 7.2.0 上，同一个 communicator 里第二块大小不同的显存申请不下来（2.3 的实测，2.5 第 3 条），而 MegaMoE 的缓冲区大小各不相同。
+
+没有动的：
+
+- **kernel。** 它们只拿地址（2.5 第 1 条）。
+- **三处 `shmem_barrier_all()`。** 仍然走 `mori.shmem`，所以对称堆照常初始化，只是里面不再放缓冲区。
+- **`sdma` 方式的 SDMA 队列。** 仍然来自 `SdmaQueues` 那个不建窗口的 communicator。打开 `cco` 之后，一个进程里有两个 CCO communicator：一个只有队列，一个只有窗口。拷贝引擎写入的落地缓冲区这时在窗口里，也就是 2.4 那张表里“普通显存到 CCO 窗口”的组合。
+- **测试脚本和 bench 脚本。**
+
+和跑出下面数字的代码相比，这份补丁只有两处出入，都不影响行为：打日志的那一句是第一遍测试之后加的；`CcoHeap` 注释里有一处措辞是全部跑完之后改的。
+
+### 17.2 怎么跑
+
+把上面的 diff 存成一个文件（下面叫 `cco_window.patch`），打在 Python 实际 import 的那份 aiter 源码上，设一个环境变量。其余和第 13 节的第一步、第二步完全一样：
+
+```bash
+git apply cco_window.patch
+export AITER_MEGA_GFX942_MEM=cco
+
+python3 op_tests/multigpu_tests/test_mega_moe_gfx942.py --combine store sdma
+python3 op_tests/multigpu_tests/bench_mega_moe_gfx942.py \
+    --configs sglang sglang+store sglang+sdma sglang#2 \
+    --cases extend:2048 extend:4096 extend:8192 --mtpr 8192
+
+unset AITER_MEGA_GFX942_MEM
+git apply -R cco_window.patch
+```
+
+窗口确实用上了的标志有两个。一是 rank 0 在建窗口时打一行日志（bench 脚本把 `MORI_SHMEM_HEAP_SIZE` 设成 8G，所以是 8192 MiB；测试脚本设的是 16G）：
+
+```text
+[aiter] mega_moe_gfx942: symmetric buffers in a CCO window of 8192 MiB (AITER_MEGA_GFX942_MEM=cco), 8 GiB of addresses per rank
+```
+
+二是每张卡的显存多出窗口的大小（17.5）。
+
+对比的跑法：两种内存用的是同一份打了补丁的代码，只差这个环境变量取 `shmem` 还是 `cco`。每一遍是一个新进程，两种内存一遍隔一遍地交替着跑，这样机器状态的慢漂移对两边是一样的。
+
+跑了这些：
+
+| 测量 | 命令 | 遍数 |
+|---|---|---|
+| 正确性（17.3） | 第 13 节第一步的测试，6 组配置 | CCO 窗口各一遍；对称堆上同样的 6 组在第 14 节 |
+| 三种合并方式，容量 8192（17.4） | 第 13 节第二步的命令 | 两种内存各三遍 |
+| 三种合并方式，容量 16384（17.4） | 同一条命令，换成 `--cases extend:8192 extend:16384 --mtpr 16384` | 各两遍 |
+| 三条路径上的小调用（17.4） | bench 脚本不带参数 | 各两遍 |
+| 一次调用的各个阶段（17.4） | 第 15 节“时间花在哪”用的脚本，每 rank 2048 和 8192 行 | 各一遍 |
+| 显存（17.5） | bench 脚本建一个实例，同时采样每张卡的显存 | 四种设置各一遍 |
+
+另外不经过 MegaMoE、单独验证过 `CcoHeap`：8 个 rank 各建一块 4 GiB 的窗口，各切三块大小不同的缓冲区，每个 rank 按 `peer_table()` 算出的地址往每个 rank 的每一块里写一个值。每张卡的显存正好多 4096 MiB；8 个 rank 都读到了全部 8 个 rank 写进来的值，其余位置仍然是零。
+
+### 17.3 正确性
+
+第 13 节第一步的测试（`--combine store sdma`），设了 `AITER_MEGA_GFX942_MEM=cco`，6 组配置各一遍。测试脚本默认把 `MORI_SHMEM_HEAP_SIZE` 设成 16G，所以窗口是 16 GiB。最后一列是每组逐位对比的用例里，一个 rank 在两次调用里发出的 put 的最大个数：
+
+| 配置 | 检查项 | 逐位对比的用例 | put 的个数 |
+|---|---|---|---|
+| DeepSeek-V4.1-Flash，a8w4，其余默认 | 147 项通过 | 6 | 186、264、266、740、2642、6106 |
+| 同上，容量 8192（`--mtpr 8192`） | 129 项通过 | 4 | 186、264、1288、3036 |
+| 同上，a8w8（`--quant a8w8`） | 147 项通过 | 6 | 186、264、266、740、2642、6106 |
+| 同上，EP4（`--world 4`） | 147 项通过 | 6 | 166、288、192、416、1200、3104 |
+| DeepSeek-V4-Flash，a8w4 | 147 项通过 | 6 | 136、184、224、728、2576、6088 |
+| MiMo-V2.6-Flash，a8w4 | 147 项通过 | 6 | 144、190、336、988、3472、8144 |
+
+合计 864 项检查、34 个逐位对比的用例，全部通过，没有一次报错或卡住。和对称堆上同样的 6 组（第 14 节）对照：
+
+- **通过的项数相同，put 的个数逐个相同。** 上表最后一列的每一个数都和对称堆的那一遍一样：`sdma` 走的是同一条发货路径，只是目的地址换成了窗口里的。
+- **和 fp32 参考值的偏差相同。** 最大偏差是主路径 0.29，large_M 的 `atomic`、`store`、`sdma` 都是 0.29，small_M 0.25；落地合并和 `atomic` 在同一个用例里最多差 0.011。对称堆上是同样的四个数。
+- **逐位对比的结论相同。** `sdma` 和 `store` 的输出逐位相同；每行只有一个非零权重时三种方式逐位相同。
+
+测试脚本原有的情形都跑到了：三条路径，CUDA graph 的捕获和回放，容量 1000 到 16384（最后一个是宽地址 kernel），全部路由压到 rank 0，有空 rank 和 padding 行的调用。
+
+有一项检查在 CCO 窗口下是空转的。`test_capacity_checked_before_allocation` 靠拦截 `mori_shmem_create_tensor` 来确认“容量超限的实例在被拒绝之前没有分配对称缓冲区”；缓冲区从窗口里切时它拦不到。“容量超限会被拒绝”那一半仍然有效。
+
+### 17.4 速度
+
+**三种合并方式。** 第 13 节第二步的 bench（a8w4，冷权重，单位是微秒）。每一行先列各遍的数，再列平均；最后一列是 CCO 窗口的平均相对对称堆的平均。容量 8192，两种内存各三遍：
+
+| 每 rank 行数 | 方式 | 对称堆：各遍 | 对称堆：平均 | CCO 窗口：各遍 | CCO 窗口：平均 | CCO 窗口相对对称堆 |
+|---|---|---|---|---|---|---|
+| 2048 | `atomic` | 1717、1699、1701 | 1706 | 1694、1710、1709 | 1704 | −0.1% |
+| 2048 | `store` | 1743、1724、1741 | 1736 | 1727、1739、1749 | 1738 | +0.1% |
+| 2048 | `sdma` | 1766、1769、1767 | 1767 | 1763、1761、1758 | 1761 | −0.4% |
+| 2048 | `atomic` 再测一次 | 1712、1709、1714 | 1712 | 1705、1711、1711 | 1709 | −0.2% |
+| 4096 | `atomic` | 2960、2948、2981 | 2963 | 2985、2988、2974 | 2982 | +0.7% |
+| 4096 | `store` | 3036、3019、3048 | 3034 | 3035、3033、3012 | 3026 | −0.3% |
+| 4096 | `sdma` | 3014、3018、3051 | 3028 | 3022、3028、3035 | 3028 | +0.0% |
+| 4096 | `atomic` 再测一次 | 2975、2961、2998 | 2978 | 2976、2994、2970 | 2980 | +0.1% |
+| 8192 | `atomic` | 5210、5210、5185 | 5202 | 5193、5213、5229 | 5212 | +0.2% |
+| 8192 | `store` | 5260、5295、5267 | 5274 | 5275、5284、5286 | 5282 | +0.1% |
+| 8192 | `sdma` | 5348、5385、5385 | 5372 | 5355、5348、5366 | 5356 | −0.3% |
+| 8192 | `atomic` 再测一次 | 5273、5289、5305 | 5289 | 5233、5269、5246 | 5249 | −0.7% |
+
+容量 16384（宽地址的 kernel），各两遍：
+
+| 每 rank 行数 | 方式 | 对称堆：各遍 | 对称堆：平均 | CCO 窗口：各遍 | CCO 窗口：平均 | CCO 窗口相对对称堆 |
+|---|---|---|---|---|---|---|
+| 8192（容量 16384） | `atomic` | 5081、5066 | 5074 | 5065、5103 | 5084 | +0.2% |
+| 8192（容量 16384） | `store` | 5201、5152 | 5176 | 5175、5186 | 5181 | +0.1% |
+| 8192（容量 16384） | `sdma` | 5182、5217 | 5200 | 5206、5195 | 5201 | +0.0% |
+| 8192（容量 16384） | `atomic` 再测一次 | 5142、5162 | 5152 | 5155、5126 | 5140 | −0.2% |
+| 16384（容量 16384） | `atomic` | 9924、9905 | 9914 | 9917、9912 | 9914 | +0.0% |
+| 16384（容量 16384） | `store` | 9967、9994 | 9980 | 9990、9999 | 9995 | +0.1% |
+| 16384（容量 16384） | `sdma` | 9812、9833 | 9823 | 9841、9825 | 9833 | +0.1% |
+| 16384（容量 16384） | `atomic` 再测一次 | 9920、9944 | 9932 | 9944、9916 | 9930 | −0.0% |
+
+两张表的 20 行里，CCO 窗口相对对称堆是 −0.7% 到 +0.7%：7 行快，9 行慢，4 行相同，平均相差不到 0.1%。同一种内存自己的几遍之间，一行里最多相差 1.2%（容量 8192）和 1.0%（容量 16384），比两种内存之间的差别还大。所以读出来的是没有差别。
+
+三种方式之间的关系也没有变。下表是两种新方式相对同一种内存上的 `atomic`（各遍平均值之比）：
+
+| 每 rank 行数 | 对称堆：`store` | 对称堆：`sdma` | CCO 窗口：`store` | CCO 窗口：`sdma` |
+|---|---|---|---|---|
+| 2048 | +1.8% | +3.6% | +2.0% | +3.3% |
+| 4096 | +2.4% | +2.2% | +1.5% | +1.5% |
+| 8192 | +1.4% | +3.3% | +1.3% | +2.8% |
+| 8192（容量 16384） | +2.0% | +2.5% | +1.9% | +2.3% |
+| 16384（容量 16384） | +0.7% | −0.9% | +0.8% | −0.8% |
+
+两边都是：每 rank 8192 行以内两种新方式比 `atomic` 慢，16384 行时 `sdma` 快 1% 左右。落地缓冲区放进 CCO 窗口之后，拷贝引擎是往窗口里写，`sdma` 相对 `atomic` 并没有因此变好。这是 2.4 的结论（SDMA 的速度和内存来源无关）在整条路径上的对应。
+
+**三条路径上的小调用。** bench 脚本不带参数时，跑的是 sglang 的步子组合（3 种 decode 步，3 种 extend 步）和 6 种配置。小调用里轮询标志占的比重大：2.5 第 3 条里“ROCm 7.2.x 上 CCO 窗口里的标志轮询起来更慢”如果在这台机器上成立，应该在这里显形。6 种配置在两种步子上各走哪条路径：
+
+| 配置 | decode 步 | extend 步 |
+|---|---|---|
+| `sglang`、`sglang#2` | small_M | large_M |
+| `main128+large` | 主路径（容量 128） | large_M |
+| `small+main` | small_M | 主路径（容量 8192） |
+| `main` | 主路径（容量 8192） | 主路径（容量 8192） |
+| `large` | large_M | large_M |
+
+两种内存各两遍取平均，每格是“对称堆 / CCO 窗口”，单位是微秒：
+
+| 调用 | `sglang` | `main128+large` | `small+main` | `main` | `large` | `sglang#2` |
+|---|---|---|---|---|---|---|
+| decode，每 rank 4 个 token | 160 / 160 | 193 / 192 | 160 / 159 | 192 / 191 | 393 / 393 | 153 / 154 |
+| decode，每 rank 16 个 token | 273 / 273 | 318 / 317 | 271 / 270 | 322 / 322 | 656 / 657 | 267 / 267 |
+| decode，每 rank 24 个 token | 288 / 289 | 340 / 339 | 286 / 286 | 345 / 345 | 685 / 685 | 285 / 284 |
+| extend，每 rank 512 行 | 903 / 902 | 901 / 901 | 672 / 674 | 672 / 674 | 902 / 901 | 903 / 902 |
+| extend，每 rank 2048 行 | 1531 / 1535 | 1546 / 1552 | 1679 / 1681 | 1682 / 1682 | 1545 / 1547 | 1531 / 1536 |
+
+（extend 2048 一行是两种步子的平均，其中一种有两个 rank 是空的，所以比上面 2048 行的数小。）30 个格子里最大的差别是 0.7%，绝对值不超过 6 微秒；decode 的 18 个格子相差不超过 2 微秒。MORI 在别的机器上量到的 10 到 15 微秒，这里没有出现。
+
+**一次调用的各个阶段。** 第 15 节“时间花在哪”用的脚本，容量 8192，两种内存各一遍（8 个 rank、20 次调用的平均，单位是微秒）：
+
+| 每 rank 行数 | 方式 | 内存 | 量化输入 | 清零和 `ep_prep` | `ep_plan` | `landing_plan` | `ep_mega` | 收尾 | `landing_reduce` | 整次调用 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2048 | `atomic` | 对称堆 | 20 | 33 | 11 | – | 1551 | 89 | – | 1707 |
+| | | CCO 窗口 | 20 | 38 | 11 | – | 1550 | 83 | – | 1726 |
+| | `store` | 对称堆 | 20 | 28 | 10 | 10 | 1538 | 98 | 42 | 1759 |
+| | | CCO 窗口 | 20 | 28 | 10 | 10 | 1553 | 92 | 42 | 1768 |
+| | `sdma` | 对称堆 | 20 | 28 | 10 | 10 | 1550 | 99 | 42 | 1774 |
+| | | CCO 窗口 | 20 | 27 | 10 | 10 | 1556 | 109 | 43 | 1779 |
+| 8192 | `atomic` | 对称堆 | 45 | 56 | 13 | – | 4682 | 172 | – | 5006 |
+| | | CCO 窗口 | 45 | 59 | 13 | – | 4768 | 187 | – | 5102 |
+| | `store` | 对称堆 | 47 | 65 | 13 | 10 | 4619 | 197 | 155 | 5130 |
+| | | CCO 窗口 | 46 | 61 | 13 | 11 | 4641 | 175 | 159 | 5140 |
+| | `sdma` | 对称堆 | 46 | 44 | 13 | 11 | 4627 | 251 | 163 | 5206 |
+| | | CCO 窗口 | 45 | 39 | 13 | 11 | 4670 | 192 | 163 | 5175 |
+
+行数据的分发和回传都在 `ep_mega` 里。它在两种内存上相差 −0.1% 到 +1.8%，整次调用相差 −0.6% 到 +1.9%。这一组每种内存只有一遍，而同一种内存自己的几遍之间出入就有这么大：对称堆上 8192 行的 `atomic`，`ep_mega` 在三遍里是 4682、4707、4760，整次调用是 5006、5039、5128（第 15 节）。求和（`landing_reduce`，读的是落地缓冲区）相差不超过 4 微秒。
+
+**测试脚本自带的计时。** 这是热权重的计时，每格只是 20 次连续调用的平均，每组配置每种内存只有一遍（第 15 节）。6 组配置里每 rank 8192 行以上的 36 个格子，CCO 窗口相对对称堆是 −0.7% 到 +0.8%。2048 行的格子出入大：EP8 的 24 个格子是 −3.9% 到 +2.8%，平均 0.0%；EP4 的 6 个格子都偏慢，其中均匀路由的三种方式慢 11% 到 13%（2212、2159、2157 微秒变成 2476、2392、2440），全部压到 rank 0 的慢 1% 到 4%。同一遍里同样规模的主路径只差 1.0%（1918 和 1938 微秒），它的缓冲区同样在窗口里。这种计时在 2048 行一档本来就不稳（第 15 节）：同样的代码、同样在对称堆上，EP8 的 `atomic` 这一格在 9 遍之间是 1663 到 1832 微秒，相差 10%。EP4 只有这一对运行，bench 脚本又只有 EP8，所以 EP4 这一格是不是真的差别，现有的数据判断不了，没有复测。即使是真的，方向也是 CCO 窗口更慢。
+
+### 17.5 显存
+
+bench 脚本建一个实例（容量 8192，`atomic`，`--copies 2`）时采样每张卡的显存，取峰值。下表是 GPU 0 的数；每一行里 8 张卡相对第一行的变化量都相同：
+
+| 设置 | 对称堆 | CCO 窗口 | 显存峰值 | 相对第一行 |
+|---|---|---|---|---|
+| 分支的默认（bench 脚本把 `MORI_SHMEM_HEAP_SIZE` 设成 8G） | 8 GiB | – | 51608 MiB | – |
+| `AITER_MEGA_GFX942_MEM=cco`，其余不变 | 8 GiB | 8 GiB | 59799 MiB | +8.0 GiB |
+| 同上，再设 `AITER_MEGA_GFX942_CCO_HEAP=3G` 和 `MORI_SHMEM_HEAP_SIZE=1G` | 1 GiB | 3 GiB | 47511 MiB | −4.0 GiB |
+| 不用 CCO（没打补丁的代码），只设 `MORI_SHMEM_HEAP_SIZE=3G` | 3 GiB | – | 46489 MiB | −5.0 GiB |
+
+四行各自减掉堆和窗口的大小，剩下的都在 43415 到 43417 MiB 之间。从这张表能读出：
+
+- **窗口和堆一样，建的时候一次占满**，占的就是给它定的大小，和里面实际放了多少无关（这个实例实际用到 2.4 GiB：large_M 的 2.08 GiB 加 small_M 的 0.30 GiB，见第 12 节）。第二行多出来的 8 GiB 就是窗口；这时对称堆照常占着 8 GiB，只是空着。
+- **省下来的显存来自把大小定小，而这件事对称堆自己就能做**（第四行），还少占 1 GiB：用 CCO 窗口时对称堆得留着（三处 `shmem_barrier_all()` 要它），实验里缩到 1 GiB。
+- **“按每个缓冲区的大小占、用完就还”在这个 ROCm 版本上做不到**：几块大小不同的显存申请不下来，`close()` 之后驱动报的占用也不降（2.3）。
+
+### 17.6 结论，以及没有覆盖的
+
+在这台 MI300X 上（Linux 6.8，ROCm 7.2.0），把三条路径的缓冲区整个放进 CCO 窗口：
+
+| 看的是什么 | 结果 |
+|---|---|
+| 功能 | 没有多出来的。kernel 不变；`sdma` 要的队列和信号槽本来就不需要窗口 |
+| 正确性 | 864 项检查通过，和对称堆逐项一致 |
+| 速度 | 一样。冷权重的 bench 一共 50 个格子，最大差 0.7%，小于同一种内存各遍之间的出入；`sdma` 相对 `atomic` 的位置没有变 |
+| 显存 | 没有省。窗口和堆一样先定大小、一次占满，另外还要留一个小的对称堆 |
+| 代价 | 多出对内核、驱动、ROCm 版本的要求（2.5 第 3 条）：有没有内核问题要逐台查，ROCm 7.0 到 7.2.x 上只能用一整块窗口。三条路径在每种目标机器上都要重新验证 |
+
+所以分支保持对称堆不变，这个补丁只作为实验记录留在这里。什么情况下值得重新考虑，见 2.5 末尾。
+
+没有覆盖的：
+
+- **别的机器和软件版本。** 只有这一台机器、这一个 ROCm 版本、这一个内核。有 2.5 第 3 条那个内核问题的机器上，按机理 CCO 窗口会慢得多，没有见过。
+- **每个缓冲区一块窗口、按需占用的做法。** 这个 ROCm 版本上申请不下来（2.3），试不了；按 MORI 的 known-issues，要 ROCm 7.14 以上才有条件试。
+- **bench 只比了 DeepSeek-V4.1-Flash 的 a8w4、EP8、均匀路由。** a8w8、EP4、另外两种层只有正确性测试和它自带的计时；EP4、2048 行那一格的出入没有复测（17.4）。
+- **sglang 里的端到端**：没有做，目前只看 kernel 本身的性能。
+- **长时间运行**：每一遍只有几分钟。
