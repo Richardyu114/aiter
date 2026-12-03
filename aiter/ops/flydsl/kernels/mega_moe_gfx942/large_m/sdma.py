@@ -4,7 +4,7 @@
 """large_M's landing combine (LargeMRuntime ``combine`` "store" and "sdma"), an experiment next to the default
 BF16 atomics: Down stores every route's BF16 row instead of adding it into the source rank's out, the row lands in
 the source rank's landing buffer, and the source rank sums each token's rows once all of them have landed.
-docs/mega_moe_gfx942_sdma_combine.zh.md has the design and what was (not) measured.
+docs/mega_moe_gfx942_sdma_combine/mega_moe_gfx942_sdma_combine.zh.md has the design and what was (not) measured.
 
 Landing buffer `land` [Tcap * topk, H] bf16 (symmetric): a rank's routes sorted by global expert, route r at
 cs[expert] + route_idx[r] (cs: the rank's routes to lower experts; route_idx: ep_prep's number of the route among
@@ -96,7 +96,7 @@ LDS_CLOSING, LDS_FIRST = 3, 4
 def settings():
     """The experiment's knobs, from the environment:
     AITER_MEGA_GFX942_SDMA_SHIP_BLOCKS  sorted blocks per shipping unit (a power of two from 2 on; default 2: about
-                                        0.5 MiB per put on DeepSeek-V4-Flash's layer with even routing over 8 ranks)
+                                        0.6 MiB per put on DeepSeek-V4.1-Flash's layer with even routing over 8 ranks)
     AITER_MEGA_GFX942_SDMA_TAIL_BLOCKS  a queue's last blocks whose rows Down stores straight into the sources'
                                         landing buffers, with every unit that reaches into them (default: the
                                         blocks whose Down runs after the queue's last GateUp; 0: every unit ships)

@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="626" viewBox="0 0 960 626" role="img" aria-label="megamoe 按路由发，不去重；MORI 单独的 dispatch / combine 每个目的 rank 只发一次；以及每个 rank 的流量">
+<title>megamoe 按路由发，不去重；MORI 单独的 dispatch / combine 每个目的 rank 只发一次；以及每个 rank 的流量</title>
+<defs><marker id="arrow0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#666666"/></marker><marker id="arrow1" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#257de0"/></marker><marker id="arrow2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#f47230"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="625" rx="10" fill="#ffffff" stroke="rgba(11,11,11,0.10)" stroke-width="1"/>
+<text x="24" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="600" fill="#191919">A  同一个 token 的 6 条路由，落在 4 个 rank 上</text>
+<polyline points="548,31 578,31" fill="none" stroke="#666666" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow0)" marker-start="url(#arrow0)"/>
+<text x="586" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">去一行，回一行</text>
+<rect x="688" y="25" width="26" height="12" rx="2" fill="#666666"/>
+<text x="722" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">token 的一行</text>
+<rect x="816" y="23" width="34" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<text x="858" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">专家的块</text>
+<rect x="24" y="61" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="40" y="70" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13.5" font-weight="600" fill="#191919">megamoe：每条路由发一行</text>
+<rect x="24" y="96" width="96" height="214" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="72" y="120" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#666666">源 rank</text>
+<rect x="38" y="190" width="68" height="26" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1.2"/>
+<text x="72" y="207.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#191919">token</text>
+<rect x="260" y="96" width="208" height="46" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="456" y="123.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" text-anchor="end" fill="#191919">rank 1</text>
+<rect x="300" y="101" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="300" y="121" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="306" y="104" width="26" height="10" rx="2" fill="#257de0"/>
+<polyline points="108,203 296,109" fill="none" stroke="#257de0" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow1)" marker-start="url(#arrow1)"/>
+<rect x="306" y="124" width="26" height="10" rx="2" fill="#257de0"/>
+<polyline points="108,203 296,129" fill="none" stroke="#257de0" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow1)" marker-start="url(#arrow1)"/>
+<rect x="260" y="152" width="208" height="46" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="456" y="179.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" text-anchor="end" fill="#191919">rank 3</text>
+<rect x="300" y="167" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="306" y="170" width="26" height="10" rx="2" fill="#257de0"/>
+<polyline points="108,203 296,175" fill="none" stroke="#257de0" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow1)" marker-start="url(#arrow1)"/>
+<rect x="260" y="208" width="208" height="46" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="456" y="235.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" text-anchor="end" fill="#191919">rank 5</text>
+<rect x="300" y="213" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="300" y="233" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="306" y="216" width="26" height="10" rx="2" fill="#257de0"/>
+<polyline points="108,203 296,221" fill="none" stroke="#257de0" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow1)" marker-start="url(#arrow1)"/>
+<rect x="306" y="236" width="26" height="10" rx="2" fill="#257de0"/>
+<polyline points="108,203 296,241" fill="none" stroke="#257de0" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow1)" marker-start="url(#arrow1)"/>
+<rect x="260" y="264" width="208" height="46" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="456" y="291.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" text-anchor="end" fill="#191919">rank 6</text>
+<rect x="300" y="279" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="306" y="282" width="26" height="10" rx="2" fill="#257de0"/>
+<polyline points="108,203 296,287" fill="none" stroke="#257de0" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow1)" marker-start="url(#arrow1)"/>
+<text x="24" y="336" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13.5" font-weight="600" fill="#191919">6 条路由：去 6 行，回 6 行</text>
+<text x="24" y="356" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">每行直接写进专家的块；同一个 rank 上有 2 个专家，同一行就写 2 份</text>
+<rect x="492" y="61" width="10" height="10" rx="2" fill="#f47230"/>
+<text x="508" y="70" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13.5" font-weight="600" fill="#191919">MORI 单独的 dispatch / combine：每个目的 rank 发一行</text>
+<rect x="492" y="96" width="96" height="214" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="540" y="120" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#666666">源 rank</text>
+<rect x="506" y="190" width="68" height="26" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1.2"/>
+<text x="540" y="207.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#191919">token</text>
+<rect x="728" y="96" width="208" height="46" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="924" y="123.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" text-anchor="end" fill="#191919">rank 1</text>
+<rect x="806" y="101" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="806" y="121" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="742" y="113" width="26" height="12" rx="2" fill="#f47230"/>
+<line x1="770" y1="119" x2="804" y2="109" stroke="#666666" stroke-width="1"/>
+<line x1="770" y1="119" x2="804" y2="129" stroke="#666666" stroke-width="1"/>
+<polyline points="576,203 739,119" fill="none" stroke="#f47230" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow2)" marker-start="url(#arrow2)"/>
+<rect x="728" y="152" width="208" height="46" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="924" y="179.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" text-anchor="end" fill="#191919">rank 3</text>
+<rect x="806" y="167" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="742" y="169" width="26" height="12" rx="2" fill="#f47230"/>
+<line x1="770" y1="175" x2="804" y2="175" stroke="#666666" stroke-width="1"/>
+<polyline points="576,203 739,175" fill="none" stroke="#f47230" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow2)" marker-start="url(#arrow2)"/>
+<rect x="728" y="208" width="208" height="46" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="924" y="235.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" text-anchor="end" fill="#191919">rank 5</text>
+<rect x="806" y="213" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="806" y="233" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="742" y="225" width="26" height="12" rx="2" fill="#f47230"/>
+<line x1="770" y1="231" x2="804" y2="221" stroke="#666666" stroke-width="1"/>
+<line x1="770" y1="231" x2="804" y2="241" stroke="#666666" stroke-width="1"/>
+<polyline points="576,203 739,231" fill="none" stroke="#f47230" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow2)" marker-start="url(#arrow2)"/>
+<rect x="728" y="264" width="208" height="46" rx="6" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="924" y="291.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" text-anchor="end" fill="#191919">rank 6</text>
+<rect x="806" y="279" width="62" height="16" rx="3" fill="#ffffff" stroke="#666666" stroke-width="1"/>
+<rect x="742" y="281" width="26" height="12" rx="2" fill="#f47230"/>
+<line x1="770" y1="287" x2="804" y2="287" stroke="#666666" stroke-width="1"/>
+<polyline points="576,203 739,287" fill="none" stroke="#f47230" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow2)" marker-start="url(#arrow2)"/>
+<text x="492" y="336" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13.5" font-weight="600" fill="#191919">4 个目的 rank：去 4 行，回 4 行</text>
+<text x="492" y="356" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">rank 内各专家按行号取这一行；算完每个 token 只交回一行</text>
+<line x1="24" y1="374" x2="936" y2="374" stroke="#e7e7e7" stroke-width="1"/>
+<text x="24" y="404" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="600" fill="#191919">B  megamoe 每个 rank 的流量</text>
+<text x="936" y="404" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="end" fill="#666666">DeepSeek-V4.1-Flash，EP8，每 rank 8192 个 token，路由均匀</text>
+<text x="24" y="440" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" font-weight="600" fill="#191919">合并：一个 rank 要收回的结果行</text>
+<text x="24" y="464" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13.5" xml:space="preserve" fill="#191919">8192 token × 6 路由 × 10 KiB = <tspan font-weight="600">480 MiB</tspan></text>
+<rect x="24" y="478" width="53.75" height="28" rx="4" fill="#9dc8f7"/>
+<text x="32" y="496.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#0b0b0b">60</text>
+<rect x="79.75" y="478" width="53.75" height="28" rx="4" fill="#257de0"/>
+<text x="87.75" y="496.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">60</text>
+<rect x="135.5" y="478" width="53.75" height="28" rx="4" fill="#257de0"/>
+<text x="143.5" y="496.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">60</text>
+<rect x="191.25" y="478" width="53.75" height="28" rx="4" fill="#257de0"/>
+<text x="199.25" y="496.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">60</text>
+<rect x="247" y="478" width="53.75" height="28" rx="4" fill="#257de0"/>
+<text x="255" y="496.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">60</text>
+<rect x="302.75" y="478" width="53.75" height="28" rx="4" fill="#257de0"/>
+<text x="310.75" y="496.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">60</text>
+<rect x="358.5" y="478" width="53.75" height="28" rx="4" fill="#257de0"/>
+<text x="366.5" y="496.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">60</text>
+<rect x="414.25" y="478" width="53.75" height="28" rx="4" fill="#257de0"/>
+<text x="422.25" y="496.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">60</text>
+<rect x="24" y="520" width="10" height="10" rx="2" fill="#9dc8f7"/>
+<text x="40" y="529" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">本 rank 自己算的 60 MiB，不过链路</text>
+<rect x="24" y="542" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="40" y="551" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">7 个对端各 60 MiB：每条链路每个方向 60 MiB</text>
+<text x="24" y="592" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#666666">分发同理：49152 行 × 5288 字节 = <tspan font-weight="600">248 MiB</tspan>，每条链路每个方向 31 MiB</text>
+<text x="492" y="440" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" font-weight="600" fill="#191919">假如每个 token 对每个 rank 只发一行</text>
+<rect x="492" y="453" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="507" y="462" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">现在：按路由</text>
+<rect x="600" y="453" width="10" height="10" rx="2" fill="#f47230"/>
+<text x="615" y="462" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">假如：按 rank 去重</text>
+<text x="492" y="494" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" font-weight="600" fill="#191919">分发</text>
+<text x="492" y="511" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">FP8</text>
+<path d="M578,480 h125.167 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H578 z" fill="#257de0"/>
+<text x="715.167" y="491.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">248 MiB</text>
+<path d="M578,496 h91.3125 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H578 z" fill="#f47230"/>
+<text x="681.312" y="507.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">183 MiB，少 26%</text>
+<text x="492" y="544" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" font-weight="600" fill="#191919">合并</text>
+<text x="492" y="561" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">BF16</text>
+<path d="M578,530 h246 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H578 z" fill="#257de0"/>
+<text x="836" y="541.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">480 MiB</text>
+<path d="M578,546 h180.375 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H578 z" fill="#f47230"/>
+<text x="770.375" y="557.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">354 MiB，少 26%</text>
+<line x1="578" y1="474" x2="578" y2="566" stroke="#c2c2c2" stroke-width="1"/>
+<text x="492" y="592" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">路由均匀时，一个 token 的 6 条路由平均只落在 4.43 个 rank 上</text>
+</svg>

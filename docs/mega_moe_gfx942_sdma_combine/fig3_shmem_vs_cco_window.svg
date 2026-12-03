@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="532" viewBox="0 0 960 532" role="img" aria-label="mori.shmem 对称堆在初始化时占满整块显存，缓冲区从里面切；CCO 窗口先预留地址，每次 alloc_mem 才占显存">
+<title>mori.shmem 对称堆在初始化时占满整块显存，缓冲区从里面切；CCO 窗口先预留地址，每次 alloc_mem 才占显存</title>
+<defs><marker id="arrow0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#666666"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="531" rx="10" fill="#ffffff" stroke="rgba(11,11,11,0.10)" stroke-width="1"/>
+<text x="24" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="600" fill="#191919">A  显存什么时候占，缓冲区怎么来</text>
+<text x="936" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="end" fill="#666666">左图按比例；右图不按比例（一格 64 GiB，每块 1 GiB）</text>
+<rect x="24" y="61" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="40" y="70" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13.5" font-weight="600" fill="#191919">mori.shmem 对称堆（本分支用的）</text>
+<rect x="492" y="61" width="10" height="10" rx="2" fill="#f47230"/>
+<text x="508" y="70" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13.5" font-weight="600" fill="#191919">CCO 窗口（HIP 的虚拟内存接口）</text>
+<line x1="24" y1="100" x2="468" y2="100" stroke="#666666" stroke-width="1"/>
+<line x1="24" y1="96" x2="24" y2="104" stroke="#666666" stroke-width="1"/>
+<line x1="468" y1="96" x2="468" y2="104" stroke="#666666" stroke-width="1"/>
+<text x="246" y="93" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#666666">整块堆 4 GiB：初始化时一次申请，全部是已占的显存</text>
+<rect x="24" y="112" width="444" height="38" rx="4" fill="#257de0" fill-opacity="0.12" stroke="#257de0" stroke-width="1.5"/>
+<rect x="27" y="115" width="107" height="32" rx="3" fill="#257de0"/>
+<text x="80.5" y="135.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">张量 1：1 GiB</text>
+<rect x="136" y="115" width="109" height="32" rx="3" fill="#257de0"/>
+<text x="190.5" y="135.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">张量 2：1 GiB</text>
+<text x="357" y="135.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#191919">没用到的 2 GiB，显存也占着</text>
+<line x1="24" y1="153" x2="24" y2="158" stroke="#c2c2c2" stroke-width="1"/>
+<text x="24" y="172" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">0</text>
+<line x1="135" y1="153" x2="135" y2="158" stroke="#c2c2c2" stroke-width="1"/>
+<text x="135" y="172" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">1</text>
+<line x1="246" y1="153" x2="246" y2="158" stroke="#c2c2c2" stroke-width="1"/>
+<text x="246" y="172" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">2</text>
+<line x1="357" y1="153" x2="357" y2="158" stroke="#c2c2c2" stroke-width="1"/>
+<text x="357" y="172" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">3</text>
+<line x1="468" y1="153" x2="468" y2="158" stroke="#c2c2c2" stroke-width="1"/>
+<text x="468" y="172" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="end" fill="#666666">4 GiB</text>
+<line x1="492" y1="100" x2="710" y2="100" stroke="#666666" stroke-width="1"/>
+<line x1="492" y1="96" x2="492" y2="104" stroke="#666666" stroke-width="1"/>
+<line x1="710" y1="96" x2="710" y2="104" stroke="#666666" stroke-width="1"/>
+<text x="601" y="93" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#666666">rank 0（自己）的一格：64 GiB 地址</text>
+<line x1="718" y1="100" x2="936" y2="100" stroke="#666666" stroke-width="1"/>
+<line x1="718" y1="96" x2="718" y2="104" stroke="#666666" stroke-width="1"/>
+<line x1="936" y1="96" x2="936" y2="104" stroke="#666666" stroke-width="1"/>
+<text x="827" y="93" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#666666">rank 1 的一格：64 GiB 地址</text>
+<rect x="492" y="112" width="444" height="38" rx="4" fill="#ffffff" stroke="#666666" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="714" y1="112" x2="714" y2="150" stroke="#666666" stroke-width="1" stroke-dasharray="4 3"/>
+<rect x="495" y="115" width="44" height="32" rx="3" fill="#f47230"/>
+<text x="517" y="135.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">块 1</text>
+<rect x="541" y="115" width="44" height="32" rx="3" fill="#f47230"/>
+<text x="563" y="135.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">块 2</text>
+<text x="649.5" y="135.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="middle" fill="#666666">只有地址，没有显存</text>
+<rect x="717" y="115" width="44" height="32" rx="3" fill="#f47230" fill-opacity="0.14" stroke="#f47230" stroke-width="1.5"/>
+<text x="739" y="135.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#191919">块 1</text>
+<text x="770" y="135.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">对端的块 1（对端的显存）</text>
+<line x1="495" y1="157" x2="495" y2="167" stroke="#666666" stroke-width="1"/>
+<polyline points="495,162 716,162" fill="none" stroke="#666666" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow0)"/>
+<text x="492" y="182" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#666666">对端的块 1 的地址 = 我的块 1 的地址 +（对端号 − 我的号）× 一格</text>
+<text x="24" y="210" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">显存什么时候占</text>
+<text x="128" y="210" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919">初始化时一次占满整块堆（默认 4 GiB）</text>
+<text x="492" y="210" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">显存什么时候占</text>
+<text x="596" y="210" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919">每次 alloc_mem 才占，占的就是这一块</text>
+<text x="24" y="234" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">缓冲区怎么来</text>
+<text x="128" y="234" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919">mori_shmem_create_tensor 从堆里切</text>
+<text x="492" y="234" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">缓冲区怎么来</text>
+<text x="596" y="234" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919">alloc_mem 申请显存，映射进自己那一格</text>
+<text x="24" y="258" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">对端的地址</text>
+<text x="128" y="258" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919">主机逐个问 shmem_ptr_p2p，存成表给 kernel 查</text>
+<text x="492" y="258" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">对端的地址</text>
+<text x="596" y="258" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919">register_window 映射到对端那一格；地址直接算</text>
+<line x1="24" y1="282" x2="936" y2="282" stroke="#e7e7e7" stroke-width="1"/>
+<text x="24" y="312" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="600" fill="#191919">B  实测：每一步之后，这块 GPU 比起点多占的显存</text>
+<text x="936" y="312" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="end" fill="#666666">2 × MI300X，ROCm 7.2.0，rank 0，单位 GiB</text>
+<text x="24" y="348.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">shmem 初始化（堆 4 GiB）</text>
+<path d="M236,338 h172.176 a4,4 0 0 1 4,4 v4 a4,4 0 0 1 -4,4 H236 z" fill="#257de0"/>
+<text x="420.176" y="348.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+4.004</text>
+<text x="24" y="372.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">create_tensor(1 GiB)：张量 1</text>
+<path d="M236,362 h172.176 a4,4 0 0 1 4,4 v4 a4,4 0 0 1 -4,4 H236 z" fill="#257de0"/>
+<text x="420.176" y="372.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+4.004</text>
+<text x="24" y="396.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">create_tensor(1 GiB)：张量 2</text>
+<path d="M236,386 h172.176 a4,4 0 0 1 4,4 v4 a4,4 0 0 1 -4,4 H236 z" fill="#257de0"/>
+<text x="420.176" y="396.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+4.004</text>
+<text x="24" y="420.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">shmem_finalize()</text>
+<path d="M236,410 h172.088 a4,4 0 0 1 4,4 v4 a4,4 0 0 1 -4,4 H236 z" fill="#257de0"/>
+<text x="420.088" y="420.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+4.002</text>
+<line x1="236" y1="333" x2="236" y2="427" stroke="#c2c2c2" stroke-width="1"/>
+<text x="492" y="348.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">init(per_rank_vmm=64 GiB)</text>
+<text x="712" y="348.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+0.000</text>
+<text x="492" y="372.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">alloc_mem(1 GiB)：块 1</text>
+<path d="M704,362 h40 a4,4 0 0 1 4,4 v4 a4,4 0 0 1 -4,4 H704 z" fill="#f47230"/>
+<text x="756" y="372.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+1.000</text>
+<text x="492" y="396.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">alloc_mem(1 GiB)：块 2</text>
+<path d="M704,386 h84 a4,4 0 0 1 4,4 v4 a4,4 0 0 1 -4,4 H704 z" fill="#f47230"/>
+<text x="800" y="396.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+2.000</text>
+<text x="492" y="420.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">register_window(块 1)</text>
+<path d="M704,410 h84.088 a4,4 0 0 1 4,4 v4 a4,4 0 0 1 -4,4 H704 z" fill="#f47230"/>
+<text x="800.088" y="420.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+2.002</text>
+<text x="492" y="444.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">close()：窗口、块 1、块 2</text>
+<path d="M704,434 h84.792 a4,4 0 0 1 4,4 v4 a4,4 0 0 1 -4,4 H704 z" fill="#f47230"/>
+<text x="800.792" y="444.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+2.018</text>
+<text x="492" y="468.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">comm.destroy()</text>
+<rect x="704" y="458" width="2" height="12" rx="1" fill="#f47230"/>
+<text x="712.792" y="468.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">+0.018</text>
+<line x1="704" y1="333" x2="704" y2="475" stroke="#c2c2c2" stroke-width="1"/>
+<text x="24" y="500" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#666666">一开始就是 4 GiB，建张量不再变；shmem_finalize() 之后也没有降</text>
+<text x="492" y="500" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#666666">申请多少占多少；close() 之后没有降，comm.destroy() 才降</text>
+</svg>

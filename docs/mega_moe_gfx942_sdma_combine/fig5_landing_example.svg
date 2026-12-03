@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="552" viewBox="0 0 960 552" role="img" aria-label="落点的例子：目的 rank 1 的排序行里，替源 rank 0 算的行按块的顺序读出来，正好是 rank 0 的 land 里连续的一段">
+<title>落点的例子：目的 rank 1 的排序行里，替源 rank 0 算的行按块的顺序读出来，正好是 rank 0 的 land 里连续的一段</title>
+<defs><marker id="arrow0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#257de0"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="551" rx="10" fill="#ffffff" stroke="rgba(11,11,11,0.10)" stroke-width="1"/>
+<text x="24" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="600" fill="#191919">一个缩小的例子：盯住源 rank 0 的行</text>
+<text x="936" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" text-anchor="end" fill="#666666">2 个 rank，每个 rank 2 个专家，top-2，每 rank 5 个 token，一块 4 行（实际 256 行）</text>
+<text x="24" y="60" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">rank 0 的 5 个 token 各选 2 个专家：t0 (e0, e2)，t1 (e2, e3)，t2 (e1, e2)，t3 (e2, e3)，t4 (e0, e3)。e0、e1 在 rank 0，e2、e3 在 rank 1</text>
+<rect x="16" y="76" width="590" height="378" rx="8" fill="#ffffff" stroke="#c2c2c2" stroke-width="1"/>
+<rect x="626" y="76" width="318" height="378" rx="8" fill="#ffffff" stroke="#c2c2c2" stroke-width="1"/>
+<text x="32" y="100" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" font-weight="600" fill="#191919">rank 1（目的 rank）：e2、e3 在这里算</text>
+<text x="32" y="122" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">排序行按专家排，每个专家从块的边界开始；同一个专家里，两个源 rank 轮流出一行。</text>
+<text x="32" y="142" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">e2 一共 9 行（rank 0 的 4 条，rank 1 的 5 条），e3 一共 5 行（3 条，2 条）。</text>
+<text x="32" y="200" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">排序行</text>
+<text x="32" y="218" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">一格一行，4 格一块</text>
+<text x="400" y="200" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">send 里给 rank 0 的一段</text>
+<text x="400" y="218" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">Down 按落点写，第一行是落点 3</text>
+<text x="32" y="247.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">块 0 · e2</text>
+<rect x="92" y="231" width="46" height="24" rx="3" fill="#257de0"/>
+<text x="115" y="247.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">3</text>
+<rect x="140" y="231" width="46" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<rect x="188" y="231" width="46" height="24" rx="3" fill="#257de0"/>
+<text x="211" y="247.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">4</text>
+<rect x="236" y="231" width="46" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<path d="M285,231 L397,231 L397,282 L285,255 z" fill="#257de0" fill-opacity="0.13"/>
+<text x="32" y="285.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">块 1 · e2</text>
+<rect x="92" y="269" width="46" height="24" rx="3" fill="#257de0"/>
+<text x="115" y="285.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">5</text>
+<rect x="140" y="269" width="46" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<rect x="188" y="269" width="46" height="24" rx="3" fill="#257de0"/>
+<text x="211" y="285.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">6</text>
+<rect x="236" y="269" width="46" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<path d="M285,269 L397,285 L397,336 L285,293 z" fill="#257de0" fill-opacity="0.13"/>
+<text x="32" y="323.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">块 2 · e2</text>
+<rect x="92" y="307" width="46" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<rect x="140" y="307" width="46" height="24" rx="3" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="188" y="307" width="46" height="24" rx="3" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="236" y="307" width="46" height="24" rx="3" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="32" y="361.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">块 3 · e3</text>
+<rect x="92" y="345" width="46" height="24" rx="3" fill="#257de0"/>
+<text x="115" y="361.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">7</text>
+<rect x="140" y="345" width="46" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<rect x="188" y="345" width="46" height="24" rx="3" fill="#257de0"/>
+<text x="211" y="361.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">8</text>
+<rect x="236" y="345" width="46" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<path d="M285,345 L397,339 L397,390 L285,369 z" fill="#257de0" fill-opacity="0.13"/>
+<text x="32" y="399.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">块 4 · e3</text>
+<rect x="92" y="383" width="46" height="24" rx="3" fill="#257de0"/>
+<text x="115" y="399.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">9</text>
+<rect x="140" y="383" width="46" height="24" rx="3" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="188" y="383" width="46" height="24" rx="3" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="236" y="383" width="46" height="24" rx="3" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="3 3"/>
+<path d="M285,383 L397,393 L397,417 L285,407 z" fill="#257de0" fill-opacity="0.13"/>
+<rect x="400" y="231" width="90" height="24" rx="3" fill="#257de0"/>
+<text x="445" y="247.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">3</text>
+<rect x="400" y="258" width="90" height="24" rx="3" fill="#257de0"/>
+<text x="445" y="274.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">4</text>
+<rect x="400" y="285" width="90" height="24" rx="3" fill="#257de0"/>
+<text x="445" y="301.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">5</text>
+<rect x="400" y="312" width="90" height="24" rx="3" fill="#257de0"/>
+<text x="445" y="328.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">6</text>
+<rect x="400" y="339" width="90" height="24" rx="3" fill="#257de0"/>
+<text x="445" y="355.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">7</text>
+<rect x="400" y="366" width="90" height="24" rx="3" fill="#257de0"/>
+<text x="445" y="382.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">8</text>
+<rect x="400" y="393" width="90" height="24" rx="3" fill="#257de0"/>
+<text x="445" y="409.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#ffffff">9</text>
+<path d="M493,231 L647,231 L647,417 L493,417 z" fill="#257de0" fill-opacity="0.13"/>
+<polyline points="502,310 640,310" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow0)"/>
+<text x="548" y="332" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" fill="#191919">SDMA put</text>
+<text x="548" y="351" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">连续的一段</text>
+<text x="548" y="368" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">原样搬过去</text>
+<rect x="88" y="264" width="198" height="110" rx="6" fill="none" stroke="#191919" stroke-width="1.5"/>
+<rect x="396" y="281" width="98" height="113" rx="6" fill="none" stroke="#191919" stroke-width="1.5"/>
+<text x="642" y="100" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="13" font-weight="600" fill="#191919">rank 0（源 rank）的 land</text>
+<text x="642" y="122" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">一行一条路由，行号就是落点；</text>
+<text x="642" y="140" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">t2s1 是 token 2 的槽位 1</text>
+<rect x="650" y="150" width="156" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="660" y="166.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">0</text>
+<text x="684" y="166.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">t0s0 · e0</text>
+<rect x="650" y="177" width="156" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="660" y="193.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">1</text>
+<text x="684" y="193.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">t4s0 · e0</text>
+<rect x="650" y="204" width="156" height="24" rx="3" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="660" y="220.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#191919">2</text>
+<text x="684" y="220.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">t2s0 · e1</text>
+<rect x="650" y="231" width="156" height="24" rx="3" fill="#257de0"/>
+<text x="660" y="247.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">3</text>
+<text x="684" y="247.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#ffffff">t0s1 · e2</text>
+<rect x="650" y="258" width="156" height="24" rx="3" fill="#257de0"/>
+<text x="660" y="274.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">4</text>
+<text x="684" y="274.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#ffffff">t1s0 · e2</text>
+<rect x="650" y="285" width="156" height="24" rx="3" fill="#257de0"/>
+<text x="660" y="301.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">5</text>
+<text x="684" y="301.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#ffffff">t2s1 · e2</text>
+<rect x="650" y="312" width="156" height="24" rx="3" fill="#257de0"/>
+<text x="660" y="328.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">6</text>
+<text x="684" y="328.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#ffffff">t3s0 · e2</text>
+<rect x="650" y="339" width="156" height="24" rx="3" fill="#257de0"/>
+<text x="660" y="355.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">7</text>
+<text x="684" y="355.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#ffffff">t1s1 · e3</text>
+<rect x="650" y="366" width="156" height="24" rx="3" fill="#257de0"/>
+<text x="660" y="382.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">8</text>
+<text x="684" y="382.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#ffffff">t3s1 · e3</text>
+<rect x="650" y="393" width="156" height="24" rx="3" fill="#257de0"/>
+<text x="660" y="409.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">9</text>
+<text x="684" y="409.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#ffffff">t4s1 · e3</text>
+<line x1="814" y1="152" x2="814" y2="199" stroke="#666666" stroke-width="1"/>
+<line x1="811" y1="152" x2="814" y2="152" stroke="#666666" stroke-width="1"/>
+<line x1="811" y1="199" x2="814" y2="199" stroke="#666666" stroke-width="1"/>
+<text x="821" y="180" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">e0 的起点是 0</text>
+<line x1="814" y1="206" x2="814" y2="226" stroke="#666666" stroke-width="1"/>
+<line x1="811" y1="206" x2="814" y2="206" stroke="#666666" stroke-width="1"/>
+<line x1="811" y1="226" x2="814" y2="226" stroke="#666666" stroke-width="1"/>
+<text x="821" y="220.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">e1 的起点是 2</text>
+<line x1="814" y1="233" x2="814" y2="334" stroke="#666666" stroke-width="1"/>
+<line x1="811" y1="233" x2="814" y2="233" stroke="#666666" stroke-width="1"/>
+<line x1="811" y1="334" x2="814" y2="334" stroke="#666666" stroke-width="1"/>
+<text x="821" y="288" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">e2 的起点是 3</text>
+<line x1="814" y1="341" x2="814" y2="415" stroke="#666666" stroke-width="1"/>
+<line x1="811" y1="341" x2="814" y2="341" stroke="#666666" stroke-width="1"/>
+<line x1="811" y1="415" x2="814" y2="415" stroke="#666666" stroke-width="1"/>
+<text x="821" y="382.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">e3 的起点是 7</text>
+<rect x="32" y="423" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="48" y="432" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">替 rank 0 算的行，数字是它的落点</text>
+<rect x="262" y="423" width="10" height="10" rx="2" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="278" y="432" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">rank 1 自己的行</text>
+<rect x="388" y="423" width="10" height="10" rx="2" fill="#ffffff" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="2 2"/>
+<text x="404" y="432" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">没用到</text>
+<rect x="642" y="423" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="658" y="432" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">rank 1 算的</text>
+<rect x="744" y="423" width="10" height="10" rx="2" fill="#f9f9f9" stroke="#c2c2c2" stroke-width="1"/>
+<text x="760" y="432" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#666666">rank 0 自己算的，直接写</text>
+<text x="24" y="482" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919"><tspan font-weight="600">落点 = 专家的起点 + 路由的编号。</tspan>起点是这个专家在 land 里的第一行；编号是本 rank 去这个专家的路由从 0 起编的号（例子里按 token 的先后）</text>
+<text x="24" y="504" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919"><tspan font-weight="600">例：</tspan>t2s1 去 e2，e2 的起点是 3，t2s1 的编号是 2（前面是 t0s1、t1s0），落点 = 3 + 2 = 5</text>
+<text x="24" y="526" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" xml:space="preserve" fill="#191919"><tspan font-weight="600">任取连续的几块都一样。</tspan>粗框是块 1 到块 3 这一批：回给 rank 0 的是落点 5 到 8，4 行连着，一次 put 搬完</text>
+</svg>
