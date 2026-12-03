@@ -6,6 +6,8 @@
 
 - 默认行为不变，新方式要显式打开（第 11 节）。正确性测试全部通过（第 15 节）。
 - **在 MI300X 上两种新方式都没有收益，不建议打开**（第 13 节）。a8w4、每 rank 2048 到 8192 行时，`sdma` 比现在的原子加慢 2% 到 5%，`store` 慢 1% 到 2%；到 16384 行 `sdma` 才快 1% 左右。a8w8 时 `sdma` 在 8192 行上快 1% 左右，到 16384 行又不快了。
+- 测试机的 GPU 在这些调用里一直顶着 750 W 的功耗上限。每 rank 4096 行以上，打开 `sdma` 之后时钟还要再低 1% 到 2%，这是它的一部分代价；别的机器上可能不同，13.6 末尾有一个检查脚本（13.6，初步评估）。
+- 再往下省时间要靠少搬字节：把每行的字节数减半（对 FP8 回传的模拟），每 rank 8192 行以上两种新方式能比原子加快 5% 到 7%，这是上限（13.7，初步评估）。
 - 缓冲区留在 MORI 的对称堆里，没有换成 CCO 窗口：实测速度一样，显存没有省（2.5，第 18 节）。
 - 分发那一半没有换成 SDMA：实测总时间对分发的快慢不敏感（2.6）。
 
@@ -24,6 +26,8 @@
 | 它是怎么工作的 | 第 3 到 9 节 |
 | 怎么打开，要多少显存 | 第 11、12 节 |
 | 怎么在自己的机器上重测 | 第 14 节 |
+| GPU 受不受功耗上限限制，`sdma` 会不会让它降频，怎么在别的机器上查 | 13.6 |
+| FP8 回传值不值得做 | 13.7 |
 | 验证到什么程度，有什么限制，还能做什么 | 第 15 到 17 节 |
 
 ## 1. 做了什么，没做什么
@@ -39,7 +43,7 @@ large_M（大批量路径）现在的合并，是 Down（gemm2）的收尾把每
 
 没做的：
 
-- **FP8 回传**：不在这次的范围里，回传的仍是 BF16。
+- **FP8 回传**：不在这次的范围里，回传的仍是 BF16。它最多能省多少，13.7 用一个模拟估了一下。
 - **把缓冲区搬进 CCO 窗口**：理由在 2.5；在测试机上用一个不合入的补丁试过，没有收益（第 18 节）。本文说的“用 CCO”只指向 MORI 的 CCO communicator 借 SDMA 队列和信号槽。
 - **分发（dispatch）那一半**：仍是生产者 workgroup 直接写对端，要不要也换成 SDMA 见 2.6。
 - **主路径和 small_M**：不动。
@@ -831,7 +835,7 @@ large_M 一个实例的量，DeepSeek-V4.1-Flash（EP8，H = 5120，384 个专�
 | 2048 到 8192（sglang 用的容量以内） | 慢 1% 到 2% | 慢 2% 到 5% |
 | 16384 | 慢不到 1% | 快 1% 左右 |
 
-原因在 13.2：计算单元不写对端，最多让 mega kernel 快 4%，抵不上新增的求和，再加上等最后一批搬运落地的时间。调参数改变不了这个结论（13.3），a8w8 和热权重下也没有可以依靠的收益（13.4）。
+原因在 13.2：计算单元不写对端，最多让 mega kernel 快 4%，抵不上新增的求和，再加上等最后一批搬运落地的时间。调参数改变不了这个结论（13.3），a8w8 和热权重下也没有可以依靠的收益（13.4）。测试机的 GPU 在这些调用里一直顶着功耗上限，`sdma` 还会让时钟更低（13.6）。再往下省时间要靠少搬字节（13.7）。
 
 ![MI300X 上的实测：store 和 sdma 相对 atomic 的整次调用时间，8192 行时省下的和多付的，以及尾部块数的影响](fig7_mi300x_results.svg)
 
@@ -975,11 +979,456 @@ bench 脚本，容量 8192；除了默认的一行，每种设置一次运行。
 | 只跑 `atomic`、`atomic`、`store` 三列（两遍） | 第二列快 0.4% 和 0.8% |
 | 只跑 `atomic` 两列（两遍） | 两列相差不超过 0.4% |
 
-原因没有查明。两次调用之间隔着冲缓存和对齐各 rank 的步骤，而且一次 `sdma` 调用返回时它的搬运已经全部落地（第 7 节），所以不是上一次的搬运还没结束。它对读数的影响是：轮换量到的 `sdma` 偏乐观，因为轮换里它总是跟在别的方式后面，而实际使用时每一层都是同一种方式。13.1 里“各占一个进程单独跑”的表就是为此加的。
+原因和功耗上限有关（13.6）：GPU 在这些调用里一直顶着功耗上限，`sdma` 把时钟压得更低，紧跟着的那次调用就从这个更低的时钟开始。不是上一次的搬运还没结束：两次调用之间隔着冲缓存和对齐各 rank 的步骤，而且一次 `sdma` 调用返回时它的搬运已经全部落地（第 7 节）。它对读数的影响是：轮换量到的 `sdma` 偏乐观，因为轮换里它总是跟在别的方式后面，而实际使用时每一层都是同一种方式。13.1 里“各占一个进程单独跑”的表就是为此加的。
 
 **NUMA balancing 开着时数字不可靠。** 内核周期性地把进程的 GPU 队列停掉再恢复，所有 rank 一起停约 8 毫秒，每秒约 4 次（第 14 节的前提）。bench 对每次调用取三轮的中位数，躲得开大部分停顿：一次运行里 `store` 是 +2.4%、+1.5%、+2.0%，`sdma` 是 +3.5%、+1.8%、+2.9%，但 `atomic` 再测一次在 2048 行那一档慢了 7.0%。测试脚本自带的 20 次平均躲不开：16384 行一档量到过 `atomic` 12805 微秒，排除影响后是 8628。
 
 **测试脚本自带的计时只用来看量级。** 它是 20 次连续调用的平均值，任何一个 rank 的主机线程停一下都算进去，而且所有 rank 的数一起变。实测见过的一个来源是 Python 的垃圾回收：一次两毫秒多的回收落进某一格的 20 次调用里，这一格就慢 8%（18.4）。2048 行一档尤其不稳：默认参数的两遍里 `store` 是 +3.5% 和 −3.6%，`sdma` 是 +4.9% 和 −1.8%。比较两种方式要靠 bench：冷权重，多遍，交替着跑。
+
+### 13.6 功耗上限和 `sdma` 的时钟（初步评估）
+
+**先说结论。**
+
+- 测试机每张卡的功耗上限是 750 W，这也是这块卡允许设的最大值。large_M 的每次调用都是顶着这个上限跑的：调用期间固件的功耗限制器一直在起作用，时钟在 1230 到 1450 MHz 之间（行数越多越低），而最高档是 2100 MHz。
+- 每 rank 4096 行以上，打开 `sdma` 之后时钟还要再低 1% 到 2%；`store` 不会。多耗的功率一半来自计算单元（不再往对端写，同样的活在更短的时间里干完），一半来自拷贝引擎。
+- 按 bench 的节奏一直用同一种方式时，每 rank 8192 行的 `sdma` 比 `atomic` 慢 3% 到 5%，比轮换着量到的 2.6%（13.1）最多多出 2 个百分点，和时钟低的幅度相当。16384 行时 `sdma` 仍然快 1% 左右。
+- 两次调用之间 GPU 在做什么，会改变结果，连方向都会变。之间是别的计算时（实际模型是这种情形），2048、4096 和 16384 行的 `sdma` 比 `atomic` 快 1% 到 3%，8192 行慢 2% 到 3%；之间空着时，8192 行的 `sdma` 反而快 3%。这两条的原因都没有查明。
+- 所以第 13 节前面的结论在测试机上不变：`sdma` 相对 `atomic` 的差别在 5% 以内，方向取决于行数和两次调用之间的负载，没有可以依靠的收益。换一台机器，功耗上限、散热和拷贝引擎的耗电都可能不同，要在那台机器上测；本节末尾有一个检查脚本。
+
+**GPU 是顶着功耗上限跑的。** 依据是驱动给出的读数，8 张卡都一样：
+
+- hwmon 的 `power1_cap` 是 750 W，等于 `power1_cap_max`。
+- `gpu_metrics` 表里固件的限流计数器：功耗这一项在调用期间一直在涨，温度的三项（核心、供电、HBM）和 PROCHOT 一直是 0。
+- 按 bench 的节奏一次接一次地调用（每次调用之前冲缓存、对齐各 rank，这一段大约 2.6 毫秒），限制器起作用的时间在每 rank 4096 行时占 70%，8192 行时占 78%，16384 行时占 84%，也就是调用期间一直在起作用；整个周期的平均功耗是 630 到 690 W。
+- 不冲缓存也不对齐、一次紧接一次地调用时，限制器 100% 的时间在起作用，功耗读数正好是 750 W。
+- 同一张表里，GPU 的利用率是 97% 到 98%，显存控制器的利用率是 10% 左右：这个 kernel 不是卡在显存带宽上。
+
+**`sdma` 的时钟更低。** 用本节末尾的脚本，加 `--tight`：调用之间不冲缓存、不对齐各 rank，一次紧接一次。这时 GPU 几乎一直在调用里，读到的就是调用期间的时钟。先照样调用 20 秒预热，再量 4 轮，三种方式的顺序一轮正着、一轮倒着；每一轮里每种方式连续调用 80 次、取后 40 次，在调用中途读时钟和功耗。读的是 hwmon 的 `freq1_input`（8 个 XCD 里一个的读数）和 `power1_input`。百分比相对 `atomic`；“各轮”是 `sdma` 在 4 轮里相对同一轮 `atomic` 的范围：
+
+| 每 rank 行数 | `atomic` 的时钟（MHz） | `store` | `sdma` | `sdma` 各轮 | 功耗（W） | `atomic`（微秒） | `store` | `sdma` | `sdma` 各轮 |
+|---|---|---|---|---|---|---|---|---|---|
+| 2048 | 1448 | +0.5% | +0.7% | +0.0% 到 +1.1% | 749 | 1728 | +1.7% | +1.4% | +0.2% 到 +3.2% |
+| 4096 | 1370 | +0.7% | −1.0% | −1.5% 到 −0.6% | 750 | 2562 | +3.0% | +2.7% | +2.1% 到 +3.5% |
+| 8192 | 1284 | +1.3% | −2.0% | −2.1% 到 −1.9% | 749 | 4744 | +2.3% | +3.3% | +3.2% 到 +3.5% |
+| 16384（容量 16384） | 1227 | +2.4% | −2.1% | −2.2% 到 −2.0% | 750 | 9014 | +2.7% | +3.5% | +3.5% 到 +3.6% |
+
+- 四档的功耗读数都贴在 750 W 上：上限按住了功耗，让出去的是时钟。行数越多时钟越低，`atomic` 从 1448 MHz 降到 1227 MHz。
+- **`sdma` 的时钟比 `atomic` 低**：4096 行时低 1.0%，8192 和 16384 行时低 2% 左右，每一轮的方向都一样。8192 行预热 60 秒再量（`--warm-s 60`）是低 2.3%。2048 行时默认的尾部设置下大部分行不走 SDMA，时钟没有更低。
+- `store` 的时钟反而比 `atomic` 高 0.5% 到 2.4%。所以和 `store` 比，4096 行以上 `sdma` 的时钟低 1.7% 到 4.4%。
+- 这张表里的时间只和它自己比，不能和 13.1 比：这种节奏不冲缓存，各 rank 的调用还首尾相接，4096 行以上一次调用比 bench 的口径短 10% 到 16%，求和却没有跟着变快（13.4 的热权重也是这样）。所以两种落地合并在四档上都比 `atomic` 慢 1% 到 4%，16384 行也不例外。冷权重下的时间看下一张表。
+- `gpu_metrics` 表里还有 SOC 域的时钟读数（`current_socclk`），它跟着拷贝引擎的活动走：按 bench 的节奏连续调用时，`atomic` 是 41 MHz，`sdma` 是 317 MHz。
+
+**多耗的功率来自哪里。** 每 rank 8192 行，用 13.2 的分阶段计时脚本加实验开关（都不在分支里）。每种方式连续调用 80 次、取后 40 次，三段的平均；时钟是 8 个 XCD 的平均：
+
+| 方式 | 调用中途的时钟（MHz） |
+|---|---|
+| `atomic` | 1337 |
+| `store` | 1338 |
+| `sdma`（默认留 4 块尾部） | 1315 |
+| `sdma`，不留尾部 | 1302 |
+| 同上，行照样写进发送缓冲区、握手照做，但一个 put 也不发 | 1319 |
+| 同上，行写进发送缓冲区之后什么都不做 | 1322 |
+
+从 `store` 到不留尾部的 `sdma`，时钟低了 36 MHz，两处各占一半左右：
+
+- 计算单元不再往对端写，同样的活在更短的时间里干完，单位时间里耗的功率更高（1338 降到 1319 到 1322）；
+- 拷贝引擎的搬运（再降到 1302）。
+
+**时间上的代价，和两次调用之间 GPU 在做什么。** 同一个脚本，不加 `--tight`，每次调用之前照 bench 的做法冲缓存、对齐各 rank（冷权重）。三种调用节奏：
+
+- 一次接一次（bench 的节奏）；
+- 每次调用之前先做 15 毫秒的矩阵乘（4096 × 4096 的 BF16）：相当于两个 MoE 层之间还有别的计算，GPU 一直满载；
+- 每次调用之前让 GPU 空 15 毫秒（只有一个 wave 在空转，主机和 GPU 都不睡）。
+
+量法同上一张表。百分比相对同一行的 `atomic`；时钟和功耗是调用中途的读数，它们是整个周期的平均，所以只能在同一行里比：
+
+| 每 rank 行数 | 调用节奏 | `atomic`（微秒） | `store` | `sdma` | `sdma` 各轮 | `sdma` 的时钟读数 | 功耗读数（W） |
+|---|---|---|---|---|---|---|---|
+| 2048 | 一次接一次 | 1755 | +0.2% | +3.2% | +2.0% 到 +3.8% | −0.2% | 642 |
+|  | 之前做 15 毫秒矩阵乘 | 2280 | +1.1% | −2.4% | −3.4% 到 −1.6% | −0.1% | 728 |
+|  | 之前空 15 毫秒 | 1678 | +0.7% | +2.4% | +2.3% 到 +2.6% | −0.2% | 346 |
+| 4096 | 一次接一次 | 3041 | +1.9% | +2.0% | +1.3% 到 +2.6% | −1.3% | 693 |
+|  | 之前做 15 毫秒矩阵乘 | 3544 | +1.0% | −1.6% | −2.5% 到 −0.2% | −0.8% | 727 |
+|  | 之前空 15 毫秒 | 2769 | −0.4% | +2.3% | +2.2% 到 +2.5% | −0.5% | 374 |
+| 8192 | 一次接一次 | 5361 | +0.6% | +4.0% | +3.6% 到 +4.5% | −0.8% | 705 |
+|  | 之前做 15 毫秒矩阵乘 | 5947 | −1.8% | +3.0% | +2.3% 到 +4.5% | −0.2% | 721 |
+|  | 之前空 15 毫秒 | 5356 | +3.1% | −2.6% | −2.7% 到 −2.5% | −1.1% | 413 |
+| 16384（容量 16384） | 一次接一次 | 9980 | +0.4% | −1.1% | −1.3% 到 −0.8% | −4.3% | 713 |
+|  | 之前做 15 毫秒矩阵乘 | 10345 | +0.6% | −1.2% | −1.6% 到 −0.7% | −1.8% | 724 |
+|  | 之前空 15 毫秒 | 9528 | +0.9% | +0.1% | −0.4% 到 +0.6% | −1.6% | 473 |
+
+- **每 rank 8192 行**：一次接一次时 `sdma` 比 `atomic` 慢 4.0%，之间做别的计算时慢 3.0%，之间空着时快 2.6%；每一种节奏下 4 轮的方向都一样。同样的三条命令再跑一遍是 +4.0%、+2.6%、−2.8%。
+- **预热更久，8192 行的前两个数不一样地变**（`--warm-s 60`，再量 6 到 8 轮）：一次接一次仍是 +4.3%；之间做别的计算时降到 +2.0%，各轮从 +3.4% 一路降到 +0.4%。这种节奏下 GPU 最热，`atomic` 随着升温还在变慢（各轮从 5963 升到 6136 微秒），`sdma` 不变（6160 微秒上下）。
+- **16384 行**：三种节奏下 `sdma` 都在 `atomic` 的正负 1.2% 以内；一次接一次和之间做别的计算时快 1% 左右。
+- **2048 和 4096 行**：一次接一次和之间空着时 `sdma` 慢 2% 到 3%。之间做别的计算时反过来：2048 行快 2.4%，4096 行快 1.6%；同样的命令再跑一遍是 −2.9% 和 −0.9%。
+- **`store`** 在一次接一次和之间做别的计算时和 `atomic` 相差不到 2%；8192 行、之间空着时慢 3%。
+- **`atomic` 自己的时间也跟着节奏变**：前面是矩阵乘时，四档都多出 0.4 到 0.6 毫秒（2048 行是 2280 对 1755 微秒）；前面空着时，2048、4096 和 16384 行快 4% 到 9%，8192 行不变。一种解释是限制器调时钟要几毫秒，一次调用开头的时钟是前面留下来的：矩阵乘留下的偏低，空着留下的偏高。这个解释没有直接验证。
+- 实际模型里两个 MoE 层之间是注意力等别的计算，对应中间那一种节奏。这种节奏下 `sdma` 相对 `atomic` 在正负 3% 以内，方向随行数变：2048、4096 和 16384 行快 1% 到 3%，8192 行慢 2% 到 3%。矩阵乘只是别的计算的一个替身，数字还随温度变，实际模型里是多少要在模型里量。
+
+**读数怎么用。**
+
+- **时钟和功耗的读数都是固件给的慢平均。** 换一种方式之后，读数要过 40 次调用左右（约 0.3 秒）才走到新的稳态，而调用时间几次调用之内就到了新的水平；一次调用之内在 5 个时刻读到的时钟相差不到 10 MHz；调用之前空 15 毫秒时，调用中途读到的功耗只有 410 W 左右，而限制器在调用期间照样一直在起作用。
+- **所以读数只能在同一种节奏里比较。** 每 rank 8192 行、调用之前空 15 毫秒时，读数是 1830 MHz，比一次接一次时高四成，而 `atomic` 的调用一样长：读数里混进了空着的时间，调用期间的时钟没有那么高。
+- **轮换着跑的 bench（13.1）看不到这个差别**：轮换时三种方式读到的时钟是一样的。
+- **GPU 越跑越热，调用会慢慢变慢。** 同一种方式连续调用 24 秒（各两遍，每 rank 8192 行），结温从 45 °C 升到 60 到 75 °C（各卡不同），`atomic` 的整次调用从 5200 微秒升到 5460 微秒左右（5%），`sdma` 从 5590 升到 5700（2%），而时钟读数只低了 1%。所以脚本先预热 20 秒，再把三种方式正着一轮、倒着一轮地量。刚启动时量到的 `sdma` 的代价偏大（7% 左右），热了之后是 3% 到 5%。
+- 单次调用的时间起伏不小：连续调用时 `atomic` 的标准差是 200 微秒（4%），`sdma` 是 120 微秒（2%）。比较要靠几十次调用的中位数和多轮。
+- **不同的量法之间还差 1 到 2 个百分点。** 8192 行、一次接一次、一直用 `sdma` 的代价：本节的脚本三遍是 +4.0%、+4.0%、+4.3%（预热 20 秒两遍，60 秒一遍）；13.1 里各占一个进程单独跑是 +4.6%；13.2 的分阶段计时脚本让每种方式连续 80 到 200 次、轮着跑，四遍是 +2.3% 到 +3.2%。差别在 `atomic`：后一个脚本里它慢 2% 左右，`sdma` 的时间和本节的脚本一样。
+
+**对前面几节的补充。**
+
+- 13.1 里 `sdma` 轮换着跑是 +2.6%、单独跑是 +4.6%：单独跑时，每一次调用都落在它自己压出来的状态里；轮换时三种方式的时钟相同，这份代价由它们分摊。
+- 13.5 里“跟在 `sdma` 后面的调用变慢”是同一件事：`sdma` 压低了时钟，紧跟着的调用从这个更低的时钟开始。每 rank 8192 行、让 `atomic` 和 `sdma` 各连续 200 次轮着跑时，换回 `atomic` 之后头几次调用慢 2% 到 3%，四次以后回到它自己的水平；反过来，换成 `sdma` 之后的第一次调用比它后面的快 1% 到 2%。
+- 13.2 和 13.3 的数字都是轮换着量的，三种方式的时钟相同。
+
+**没有查明的。**
+
+- GPU 在两次调用之间空着时，8192 行的 `sdma` 为什么反而比 `atomic` 快。这种节奏下调用期间同样受限，读数也同样是 `sdma` 更低。
+- 两次调用之间做别的计算时，为什么 2048 和 4096 行的 `sdma` 变成快的，8192 行仍然慢。
+- 一直用 `sdma` 比轮换着量多出来的代价是不是全部来自时钟。量级对得上（时钟低 2%，代价最多多 2 个百分点），但调用期间的瞬时时钟没有直接量到（读数是慢平均）。
+- 8192 行、一次接一次时，13.2 的分阶段计时脚本量到的 `atomic` 为什么比本节的脚本慢 2% 左右（见上面“读数怎么用”的最后一条）。
+- 升温为什么让 `atomic` 慢得比 `sdma` 多。
+- 功耗上限更高、或者这种负载下不受限的机器上是什么结果。测试机的上限已经是最大值，调不上去。
+
+**在别的机器上检查。** 下面的脚本只用分支里已有的东西，存成 `op_tests/multigpu_tests/sdma_clock_check.py` 就能跑（它要用同目录的测试脚本造权重）。前提和第 14 节相同。第一条命令看时钟，后三条对应上面的三种节奏：
+
+```bash
+python3 op_tests/multigpu_tests/sdma_clock_check.py --tight                       # 一次紧接一次：看时钟
+python3 op_tests/multigpu_tests/sdma_clock_check.py                               # bench 的节奏，一次接一次
+python3 op_tests/multigpu_tests/sdma_clock_check.py --gap-ms 15 --gap-load 4096   # 每次调用之前做 15 毫秒矩阵乘
+python3 op_tests/multigpu_tests/sdma_clock_check.py --gap-ms 15                   # 每次调用之前空 15 毫秒
+```
+
+每条跑一到两分钟。其他行数用 `--tokens` 和 `--mtpr`（16384 行要 `--mtpr 16384`）；`AITER_MEGA_GFX942_SDMA_TAIL_BLOCKS=0` 让所有的行都走 SDMA。时钟和功耗读的是 amdgpu 驱动的 hwmon 文件，没有这些文件的机器上只有时间。测试机上这四条命令的输出（表前面那一句也是脚本打印的）：
+
+DeepSeek-V4.1-Flash a8w4，每 rank 8192 行（容量 8192），预热 17 轮之后量 4 轮，每种方式连续 80 次、前 40 次不计；一次紧接一次（不冲缓存，不对齐各 rank）；发起后 2.3 ms 读数；功耗上限 750 W，时钟最高档 2100 MHz；跑完时 rank 0 的结温 66 °C
+
+| 方式 | 整次调用（微秒） | 相对 atomic | 各轮（微秒） | 调用中途的时钟（MHz） | 相对 atomic | 各轮（MHz） | 功耗（W） |
+|---|---|---|---|---|---|---|---|
+| atomic | 4744 | +0.0% | 4738 / 4745 / 4744 / 4751 | 1284 | +0.0% | 1285 / 1285 / 1283 / 1283 | 749 |
+| store | 4854 | +2.3% | 4848 / 4855 / 4862 / 4851 | 1300 | +1.3% | 1301 / 1300 / 1303 / 1297 | 749 |
+| sdma | 4902 | +3.3% | 4893 / 4898 / 4897 / 4918 | 1258 | -2.0% | 1260 / 1258 / 1259 / 1256 | 750 |
+
+DeepSeek-V4.1-Flash a8w4，每 rank 8192 行（容量 8192），预热 12 轮之后量 4 轮，每种方式连续 80 次、前 40 次不计；一次接一次；发起后 2.1 ms 读数；功耗上限 750 W，时钟最高档 2100 MHz；跑完时 rank 0 的结温 64 °C
+
+| 方式 | 整次调用（微秒） | 相对 atomic | 各轮（微秒） | 调用中途的时钟（MHz） | 相对 atomic | 各轮（MHz） | 功耗（W） |
+|---|---|---|---|---|---|---|---|
+| atomic | 5361 | +0.0% | 5357 / 5371 / 5385 / 5331 | 1276 | +0.0% | 1275 / 1277 / 1277 / 1274 | 705 |
+| store | 5395 | +0.6% | 5366 / 5373 / 5373 / 5466 | 1281 | +0.4% | 1276 / 1281 / 1286 / 1281 | 710 |
+| sdma | 5574 | +4.0% | 5577 / 5566 / 5583 / 5571 | 1266 | -0.8% | 1266 / 1264 / 1272 / 1262 | 701 |
+
+DeepSeek-V4.1-Flash a8w4，每 rank 8192 行（容量 8192），预热 4 轮之后量 4 轮，每种方式连续 80 次、前 40 次不计；每次调用之前 15 ms 做 4096 x 4096 的矩阵乘；发起后 2.3 ms 读数；功耗上限 750 W，时钟最高档 2100 MHz；跑完时 rank 0 的结温 70 °C
+
+| 方式 | 整次调用（微秒） | 相对 atomic | 各轮（微秒） | 调用中途的时钟（MHz） | 相对 atomic | 各轮（MHz） | 功耗（W） |
+|---|---|---|---|---|---|---|---|
+| atomic | 5947 | +0.0% | 5873 / 5907 / 6003 / 6005 | 1273 | +0.0% | 1273 / 1273 / 1275 / 1272 | 721 |
+| store | 5843 | -1.8% | 5864 / 5803 / 5843 / 5861 | 1269 | -0.3% | 1273 / 1268 / 1267 / 1269 | 722 |
+| sdma | 6126 | +3.0% | 6140 / 6072 / 6151 / 6142 | 1271 | -0.2% | 1274 / 1270 / 1270 / 1270 | 721 |
+
+DeepSeek-V4.1-Flash a8w4，每 rank 8192 行（容量 8192），预热 4 轮之后量 4 轮，每种方式连续 80 次、前 40 次不计；每次调用之前 15 ms GPU 空着；发起后 2.1 ms 读数；功耗上限 750 W，时钟最高档 2100 MHz；跑完时 rank 0 的结温 52 °C
+
+| 方式 | 整次调用（微秒） | 相对 atomic | 各轮（微秒） | 调用中途的时钟（MHz） | 相对 atomic | 各轮（MHz） | 功耗（W） |
+|---|---|---|---|---|---|---|---|
+| atomic | 5356 | +0.0% | 5360 / 5368 / 5340 / 5357 | 1829 | +0.0% | 1828 / 1829 / 1829 / 1828 | 413 |
+| store | 5524 | +3.1% | 5528 / 5518 / 5531 / 5521 | 1834 | +0.3% | 1832 / 1836 / 1835 / 1833 | 414 |
+| sdma | 5216 | -2.6% | 5213 / 5229 / 5201 / 5222 | 1808 | -1.1% | 1808 / 1808 / 1808 / 1809 | 417 |
+
+怎么读：
+
+- **先看这台机器受不受限。** 第一条命令里功耗贴着上限、时钟明显低于最高档，就是受限。时钟在最高档附近，就是不受限。
+- **再看 `sdma` 降不降频。** 第一条命令里时钟的“相对 atomic”一栏：各轮的读数一致地更低，就是降了。读数只能在同一条命令的输出里比。
+- **`sdma` 的代价看后三条。** 第三条最接近实际模型：两次 MoE 调用之间有别的计算。第二条是 bench 的节奏，第四条是 GPU 在两次调用之间空着时的结果。第一条不冲缓存，它的时间只和它自己比。
+- 一次接一次和之间做别的计算时，各轮的时间相差 1% 到 2% 是正常的；三种方式的差别比这小，就是分不开。
+
+<details>
+<summary>脚本 <code>sdma_clock_check.py</code>（点开看）</summary>
+
+```python
+"""打开 sdma 之后 GPU 会不会降频，以及几种调用节奏下三种合并方式谁快。
+
+    python3 op_tests/multigpu_tests/sdma_clock_check.py --tight                   # 一次紧接一次：看时钟
+    python3 op_tests/multigpu_tests/sdma_clock_check.py                           # bench 的节奏，一次接一次
+    python3 op_tests/multigpu_tests/sdma_clock_check.py --gap-ms 15 --gap-load 4096   # 每次调用之前做 15 毫秒矩阵乘
+    python3 op_tests/multigpu_tests/sdma_clock_check.py --gap-ms 15               # 每次调用之前 GPU 空 15 毫秒
+    python3 op_tests/multigpu_tests/sdma_clock_check.py --tokens 16384 --mtpr 16384
+    AITER_MEGA_GFX942_SDMA_TAIL_BLOCKS=0 python3 op_tests/multigpu_tests/sdma_clock_check.py   # 全部走 SDMA
+
+放在 op_tests/multigpu_tests/ 下面跑（权重用同目录测试脚本的函数造）。每一轮里 atomic、store、sdma 各连续
+调用 --calls 次，一共 --rounds 轮；三种方式的顺序一轮正着、一轮倒着，用来抵消随时间的漂移（GPU 越跑越热，
+调用会慢慢变慢），所以轮数取偶数。每次调用的计时条件和 bench_mega_moe_gfx942.py 相同（冷权重：先冲缓存、
+对齐各 rank，取最慢的 rank）。kernel 发起之后主机等一小段时间（--mid-ms，默认是一次调用的 40%），各 rank
+读自己那块 GPU 的 hwmon 文件：freq1_input（时钟）和 power1_input（功耗）。这两个读数都是固件给的慢平均，
+换一种方式之后要过几十次调用才稳定，所以每一段开头的 --skip 次调用不计；正式的几轮之前先照样连续调用
+--warm-s 秒（不计），让 GPU 热起来。
+
+--gap-ms 在每次调用之前留一段时间：默认 GPU 只有一个 wave 在空转（主机和 GPU 都不睡，平均功耗降下来）；
+加上 --gap-load N 就改成反复做 N x N 的 bf16 矩阵乘（别的计算负载，功耗不降）。
+--tight 去掉调用之间冲缓存和对齐各 rank 的步骤：GPU 几乎一直在调用里，读到的时钟就是调用期间的时钟。
+"""
+
+import argparse
+import gc
+import glob
+import logging
+import os
+import time
+
+os.environ.setdefault("MORI_SHMEM_HEAP_SIZE", "8G")
+
+import test_mega_moe_gfx942 as tm
+import torch
+import torch.distributed as dist
+import torch.multiprocessing as mp
+
+import aiter
+from aiter import dtypes
+
+COMBINES = ("atomic", "store", "sdma")
+SPIN = 2_000_000  # 对齐各 rank 之前每个 rank 空转的 GPU 周期数，和 bench 相同
+
+
+def _pci_dir(device):
+    """这块 GPU 在 sysfs 里的目录。"""
+    p = torch.cuda.get_device_properties(device)
+    return f"/sys/bus/pci/devices/{p.pci_domain_id:04x}:{p.pci_bus_id:02x}:{p.pci_device_id:02x}.0"
+
+
+def _number(path):
+    with open(path) as f:
+        return int(f.read())
+
+
+def _run(rank, args):
+    from aiter.ops.flydsl.kernels.mega_moe_gfx942 import MegaMoEGfx942
+
+    weights, _ = tm._make_weights(rank, args.quant)
+    weights = MegaMoEGfx942.prepare_weights(*weights, w1_gate_up_interleaved=False, quant=args.quant)
+    copies = [weights] + [tuple(t.clone() for t in weights) for _ in range(7)]
+    mega = MegaMoEGfx942(
+        rank=rank,
+        world_size=tm.WORLD,
+        model_dim=tm.H,
+        inter_dim=tm.I,
+        experts=tm.E,
+        topk=tm.TOPK,
+        w1=weights[0],
+        w1_scale=weights[1],
+        w2=weights[2],
+        w2_scale=weights[3],
+        max_tok_per_rank=args.mtpr,
+        quant=args.quant,
+        swiglu_limit=tm.SWIGLU_LIMIT,
+        small_m_enabled=False,
+        large_m_enabled=True,
+        large_m_combine="sdma",
+    )
+    gen = torch.Generator(device="cuda").manual_seed(rank)
+    x = torch.randn((args.tokens, tm.H), dtype=dtypes.bf16, device="cuda", generator=gen)
+    w = torch.randn((args.tokens, tm.TOPK), device="cuda", generator=gen).softmax(dim=-1)
+    scores = torch.randn((args.tokens, tm.E), device="cuda", generator=gen)
+    ids = scores.topk(tm.TOPK, dim=-1).indices.to(torch.int32)  # 均匀路由
+    flush = torch.ones(1 << 29, dtype=torch.uint8, device="cuda")
+    bar = torch.zeros(1, device="cuda")
+    ev0, ev1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+    sensors = glob.glob(_pci_dir(rank) + "/hwmon/hwmon*/freq1_input")
+    sensors = os.path.dirname(sensors[0]) if sensors else None
+    junction = None  # 结温的文件：标签是 junction 的那个 temp*_input
+    for label in glob.glob(sensors + "/temp*_label") if sensors else []:
+        with open(label) as f:
+            if f.read().strip() == "junction":
+                junction = label.replace("_label", "_input")
+    if args.gap_load:
+        load = [torch.randn((args.gap_load, args.gap_load), dtype=dtypes.bf16, device="cuda") for _ in range(3)]
+
+    def call(combine, copy, mid):
+        """一次冷调用：(微秒, 调用中途的时钟 MHz, 功耗 W)。mid 是发起之后等多少秒再读。"""
+        until = time.perf_counter() + args.gap_ms / 1e3
+        while time.perf_counter() < until:
+            if args.gap_load:
+                torch.mm(load[0], load[1], out=load[2])
+            else:
+                torch.cuda._sleep(100_000)  # 一个 wave 空转
+            torch.cuda.synchronize()
+        if not args.tight:
+            flush.max()
+            dist.barrier()
+            torch.cuda._sleep(SPIN)
+            dist.all_reduce(bar)
+        ev0.record()
+        mega.set_large_m_combine(combine)
+        mega.bind_weights(*copies[copy])
+        mega.forward(x, w, ids)
+        ev1.record()
+        clock = power = 0.0
+        if sensors and mid:
+            time.sleep(mid)  # kernel 已经发起，主机这时只是在等
+            clock = _number(sensors + "/freq1_input") / 1e6
+            power = _number(sensors + "/power1_input") / 1e6
+        torch.cuda.synchronize()
+        return ev0.elapsed_time(ev1) * 1e3, clock, power
+
+    for combine in COMBINES:  # 编译和预热；最后一次的时间用来定读数的时刻
+        for copy in range(2):
+            us = call(combine, copy, 0)[0]
+    mid = torch.tensor([args.mid_ms or 0.4 * us / 1e3], device="cuda")
+    dist.all_reduce(mid, op=dist.ReduceOp.MIN)
+    mid = mid.item() / 1e3
+
+    def one_round(r):
+        """一轮：三种方式各连续 --calls 次。偶数轮正着，奇数轮倒着。"""
+        order = COMBINES if r % 2 == 0 else COMBINES[::-1]
+        return {c: [call(c, i % len(copies), mid) for i in range(args.calls)] for c in order}
+
+    gc.collect()
+    gc.disable()
+    began = time.perf_counter()
+    one_round(1)  # 预热：先跑不计的几轮，让 GPU 热起来。轮数由最慢的 rank 定，各 rank 一致
+    took = torch.tensor([time.perf_counter() - began], device="cuda")
+    dist.all_reduce(took, op=dist.ReduceOp.MAX)
+    warm = int(args.warm_s / took.item())
+    for r in range(warm):
+        one_round(warm - r)
+    rows = [one_round(r) for r in range(args.rounds)]
+    gc.enable()
+    hot = _number(junction) / 1e3 if junction else 0.0
+    # [rank, 轮, 方式, 调用, (微秒, MHz, W)]，去掉每一段开头的 --skip 次
+    data = torch.zeros((tm.WORLD, args.rounds, len(COMBINES), args.calls, 3), device="cuda")
+    data[rank] = torch.tensor([[r[c] for c in COMBINES] for r in rows], device="cuda")
+    dist.all_reduce(data)
+    if rank:
+        return
+
+    data = data.cpu()[:, :, :, args.skip :]
+    us = data[..., 0].max(dim=0).values.median(dim=-1).values  # [轮, 方式]：最慢的 rank，各次调用的中位数
+    clock = data[..., 1].mean(dim=(0, 3))  # [轮, 方式]：各 rank 的平均
+    power = data[..., 2].mean(dim=(0, 1, 3))
+    head = f"{args.model} {args.quant}，每 rank {args.tokens} 行（容量 {args.mtpr}），预热 {warm + 1} 轮之后量 "
+    head += f"{args.rounds} 轮，每种方式连续 {args.calls} 次、前 {args.skip} 次不计；"
+    if args.gap_ms:
+        what = f"做 {args.gap_load} x {args.gap_load} 的矩阵乘" if args.gap_load else "GPU 空着"
+        head += f"每次调用之前 {args.gap_ms:g} ms {what}；"
+    elif args.tight:
+        head += "一次紧接一次（不冲缓存，不对齐各 rank）；"
+    else:
+        head += "一次接一次；"
+    head += f"发起后 {mid * 1e3:.1f} ms 读数"
+    if sensors:
+        cap = _number(sensors + "/power1_cap") / 1e6
+        head += f"；功耗上限 {cap:.0f} W"
+        try:
+            with open(_pci_dir(rank) + "/pp_dpm_sclk") as f:
+                top = max(int(line.split()[1].lower().rstrip("mhz*")) for line in f if line.strip())
+            head += f"，时钟最高档 {top} MHz"
+        except (OSError, ValueError, IndexError):
+            pass
+        if junction:
+            head += f"；跑完时 rank 0 的结温 {hot:.0f} °C"
+    else:
+        head += "；这块 GPU 没有 hwmon 文件，只有时间"
+    lines = [
+        head,
+        "",
+        "| 方式 | 整次调用（微秒） | 相对 atomic | 各轮（微秒） | 调用中途的时钟（MHz） | 相对 atomic | 各轮（MHz） | 功耗（W） |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    t0, c0 = us.mean(dim=0)[0], clock.mean(dim=0)[0]
+    for j, combine in enumerate(COMBINES):
+        t, c = us.mean(dim=0)[j], clock.mean(dim=0)[j]
+        lines.append(
+            f"| {combine} | {t:.0f} | {(t / t0 - 1) * 100:+.1f}% | {' / '.join(f'{v:.0f}' for v in us[:, j])} | "
+            f"{c:.0f} | {(c / c0 - 1) * 100:+.1f}% | {' / '.join(f'{v:.0f}' for v in clock[:, j])} | {power[j]:.0f} |"
+        )
+    aiter.logger.info("\n".join(lines))
+
+
+def _worker(rank, port, args):
+    tm._use_model(args.model)
+    os.environ["MASTER_ADDR"], os.environ["MASTER_PORT"] = "localhost", str(port)
+    torch.cuda.set_device(rank)
+    dist.init_process_group(
+        "cpu:gloo,cuda:nccl", rank=rank, world_size=tm.WORLD, device_id=torch.device("cuda", rank)
+    )
+    import mori.shmem as ms
+
+    torch._C._distributed_c10d._register_process_group("default", dist.group.WORLD)
+    ms.shmem_torch_process_group_init("default")
+    if rank:
+        aiter.logger.setLevel(logging.WARNING)
+    try:
+        _run(rank, args)
+    finally:
+        torch.cuda.synchronize()
+        dist.barrier()
+        ms.shmem_finalize()
+        dist.destroy_process_group()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="sdma 合并会不会让 GPU 降频")
+    parser.add_argument("-q", "--quant", choices=["a8w4", "a8w8"], default="a8w4")
+    parser.add_argument("--model", choices=list(tm.MODELS), default=tm.DEFAULT_MODEL)
+    parser.add_argument("--tokens", type=int, default=8192, help="每个 rank 的行数")
+    parser.add_argument("--mtpr", type=int, default=8192, help="max_tok_per_rank（容量）")
+    parser.add_argument("--calls", type=int, default=80, help="每种方式连续调用的次数")
+    parser.add_argument("--skip", type=int, default=40, help="每一段开头不计的次数")
+    parser.add_argument("--rounds", type=int, default=4, help="轮数，取偶数（一轮正着一轮倒着）")
+    parser.add_argument("--warm-s", type=float, default=20.0, help="正式的几轮之前先连续调用多少秒（不计）")
+    parser.add_argument("--mid-ms", type=float, default=0.0, help="发起后多少毫秒读数（0：一次调用的 40%%）")
+    parser.add_argument("--tight", action="store_true", help="调用之间不冲缓存、不对齐各 rank")
+    parser.add_argument("--gap-ms", type=float, default=0.0, help="每次调用之前留多少毫秒（0：一次接一次）")
+    parser.add_argument("--gap-load", type=int, default=0, help="留的时间里做这么大的 bf16 矩阵乘（0：GPU 空着）")
+    args = parser.parse_args()
+    if args.tight and args.gap_ms:
+        parser.error("--tight 和 --gap-ms 不能同时用")
+    tm._use_model(args.model)
+    reason = tm._skip_reason(args.quant, args.model)
+    if reason:
+        aiter.logger.warning("sdma_clock_check skipped: %s", reason)
+        return
+    mp.spawn(_worker, args=(tm._free_port(), args), nprocs=tm.WORLD, join=True)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+</details>
+
+### 13.7 每行字节数减半能快多少（初步评估）
+
+FP8 回传（第 1 节“没做的”）会把一行结果从 10 KiB 减到 5 KiB 多一点：FP8 的 5120 字节，加上 scale。动手之前，先用一个模拟量它最多能省多少。
+
+**怎么模拟的。** 用实验开关（不在分支里）把三处的字节数都减半。这样算出来的结果是错的，只用来计时：
+
+- Down 的收尾只写一半的行，写的指令数和字节数都减半；
+- `sdma` 的每个 put 只搬一半的字节；
+- 求和 kernel 每行只读前一半。
+
+没有算进去的有三样：Down 的收尾把结果压成 FP8 加 scale 的计算，求和 kernel 把 FP8 解回来再加的计算，以及精度。GateUp 的收尾对 a2 已经在做同类的事（按每行每 128 列量化成 FP8，配一个 FP32 的 scale），所以打包这一步有现成的写法可以参照，但它的开销没有量。下面的数因此是上限。
+
+**结果。** 用 13.2 的分阶段计时脚本，一次接一次地调用，每种方式连续 80 次、取后 40 次，三段的平均（16384 行是连续 60 次、取后 30 次）。各格在不同段之间有 1% 左右的出入：
+
+| 每 rank 行数 | 方式 | 现在的行 | 字节减半（模拟） | 省下 | 减半之后相对 `atomic` |
+|---|---|---|---|---|---|
+| 4096 | `atomic` | 2941 | – | – | – |
+| | `store` | 3011 | 2936 | 75 | −0.2% |
+| | `sdma` | 2978 | 2936 | 42 | −0.2% |
+| 8192 | `atomic` | 5538 | – | – | – |
+| | `store` | 5457 | 5186 | 271 | −6.4% |
+| | `sdma` | 5596 | 5259 | 337 | −5.0% |
+| | `sdma`，不留尾部 | 5558 | 5160 | 398 | −6.8% |
+| 16384（容量 16384） | `atomic` | 9680 | – | – | – |
+| | `store` | 9712 | 9201 | 511 | −4.9% |
+| | `sdma` | 9619 | 9139 | 480 | −5.6% |
+| | `sdma`，不留尾部 | 9677 | 9133 | 544 | −5.7% |
+
+- **省下的时间随行数增长**：4096 行时几十微秒，8192 行时 0.27 到 0.40 毫秒，16384 行时 0.48 到 0.54 毫秒。减半之后，两种落地合并在 4096 行时和 `atomic` 持平，8192 行以上快 5% 到 7%。
+- **`atomic` 用不上这一项**：原子加要在源 rank 的 `out` 上按 BF16 累加，行的格式换不了。FP8 回传只能配落地合并。
+- **省在哪。** `store` 在 8192 行时：mega kernel 少 165 微秒（计算单元往对端写的字节少了一半），收尾少 73 微秒，求和少 65 微秒（167 降到 102）。16384 行时是 311、53、144 微秒。也就是求和占四分之一左右，其余是搬运。
+- **`sdma` 和 `store` 减半之后仍然分不开**，相差不到 1.5 个百分点。减半改变的是搬多少，不改变“在这台机器上拷贝引擎搬的每一块并不比计算单元自己写便宜”（13.2，13.6）。
+
+同样的对比轮换着跑（每 rank 8192 行，8 轮；轮换时各种方式的时钟相同）：`store` 从 −0.1% 到 −7.3%，`sdma` 从 +3.1% 到 −4.9%，不留尾部的 `sdma` 从 +0.8% 到 −5.6%，省下的是 0.35 到 0.43 毫秒。
+
+**怎么读这个数。** 它说明的是方向和量级：在这台机器上，再往下省时间要靠少搬字节，而不是换一种搬法。5% 到 7% 是上限，还要减去 FP8 的打包和解包；这两步值多少、精度够不够，要做出来才知道。
 
 ## 14. 在 MI300X / MI325X 上怎么测
 
@@ -1027,6 +1476,7 @@ python3 op_tests/multigpu_tests/bench_mega_moe_gfx942.py \
 - `TAIL_BLOCKS=0` 明显变慢是正常的，那是 kernel 结束后等最后一批搬运的时间。
 - `sglang#2` 和 `sglang` 的差不全是噪声。bench 把这几列轮换着跑，一次调用的快慢和前一次是哪种方式有关：MI300X 上每 rank 8192 行时，跟在 `sdma` 后面的 `atomic` 调用慢 2% 左右（13.5）。要看一种方式在“每一层都用它”时的代价，就让它单独占一个进程：`--configs sglang+sdma`、`--configs sglang`、`--configs sglang+store` 各跑一遍，交替着多跑几遍来抵消进程之间的漂移。
 - `sdma` 没有比 `store` 快时，把 `TAIL_BLOCKS` 调大（8、16）看 `sdma` 是不是单调地向 `store` 靠拢：是的话，说明在这个层上拷贝引擎搬的每一块都是净亏的，不用再扫别的参数。
+- 这台机器的 GPU 受不受功耗上限限制、`sdma` 会不会让时钟更低，用 13.6 末尾的脚本看：它让三种方式各自连续调用，在调用中途读时钟和功耗。
 
 测试机上按这个流程量到的结果在第 13 节。
 
@@ -1094,7 +1544,7 @@ git checkout $F
 ## 16. 已知限制和风险
 
 - **在 MI300X 上没有收益。** sglang 用的容量（8192）以内，a8w4 的 `sdma` 比 `atomic` 慢 2% 到 5%，`store` 慢 1% 到 2%；每 rank 16384 行时 `sdma` 比 `atomic` 快 1% 左右。a8w8 上 `sdma` 在 8192 行时快 1% 左右，到 16384 行又不快了。数字在第 13 节。
-- **`sdma` 调用会拖慢紧跟着的下一次调用。** 每 rank 8192 行时，跟在一次 `sdma` 调用后面的 `atomic` 调用慢 2% 左右，原因没有查明（13.5）。实际使用时每一层用的都是同一种方式，所以把三种方式轮换着量可能低估 `sdma` 的代价：a8w4、8192 行时，轮换量到的是 +2.6%，让 `sdma` 单独跑是 +4.6%。
+- **`sdma` 会让 GPU 的时钟更低，并拖慢紧跟着的调用。** 测试机的 GPU 在 large_M 调用期间一直顶着功耗上限；每 rank 4096 行以上，打开 `sdma` 之后时钟再低 1% 到 2%（13.6），紧跟着的几次调用也从这个更低的时钟开始：每 rank 8192 行时，跟在一次 `sdma` 调用后面的 `atomic` 调用慢 2% 左右（13.5）。实际使用时每一层用的都是同一种方式，把三种方式轮换着量会低估 `sdma` 的代价：a8w4、8192 行时，轮换量到的是 +2.6%，一直用 `sdma` 是 +3% 到 +5%（13.6）。
 - **只有实例级的开关。** 一个实例的所有 large_M 调用用同一种方式（或由调用方显式切换）。没有“按这次调用的规模自动选”，因为选择必须所有 rank 一致，而各 rank 的行数不同。`TAIL_BLOCKS` 让小调用自动不用 SDMA，但规划和求和的开销还在。
 - **多占内存**，见第 12 节。`sdma` 最大的一项不是缓冲区，而是 MORI 的 SDMA 队列：默认设置下每张卡 2.8 GiB。
 - **SDMA 队列建好后不释放。** MORI 的硬件队列要到进程退出才回收。`SdmaQueues.close()` 只释放 communicator 和信号槽，而且没有接到 `MegaMoEGfx942` 上。
@@ -1112,11 +1562,11 @@ git checkout $F
 
 如果还要做，按这个顺序：
 
-1. 查清每 rank 8192 行时 `sdma` 调用为什么会拖慢紧跟着的下一次调用（13.5）。它决定了 `sdma` 在实际模型里的代价是轮换量到的 +2.6%，还是单独跑量到的 +4.6%。
+1. 在功耗上限更宽的机器上重测（13.6 末尾的脚本）。测试机上 `sdma` 在 8192 行的代价，一直用它时是 +3% 到 +5%，轮换着量是 +2.6%；它把时钟压低了 2%，功耗不受限的机器上这一部分可能没有。13.6 里没有查明的几条也在这一项里。
 2. 求和并进下一步。求和 kernel 单独读一遍落地缓冲区；如果下游本来就要读 `out`（比如残差相加），可以合成一遍。上面那几个百分点只有这样才拿得到。
 3. 收尾改用 16 字节的写，减少指令数。收益没有估计；按 13.2，把原子加换成写本身只让 mega kernel 快 1% 到 3%。
 4. 按调用规模自动选方式：所有 rank 在 `ep_prep` 之后都知道完整的计数矩阵，可以在显存里做一个一致的决定，让不该跑的那个 kernel 空转退出。按实测，没有第 2 项时，a8w4 上只有每 rank 16384 行附近该选 `sdma`，而 sglang 的容量是 8192。
-5. FP8 回传：字节减半，对 `sdma` 和 `store` 都有效。
+5. FP8 回传：字节减半，对 `sdma` 和 `store` 都有效。按 13.7 的模拟，每 rank 8192 行以上两种方式能比 `atomic` 快 5% 到 7%（上限，没有算打包和解包），是这个单子上收益最大的一项；代价是数值上的改动，要重新验证精度。
 6. 分发那一半的 SDMA：针对的是中小批量，和上面几条不重叠。按 2.6 的探针，DeepSeek-V4.1-Flash 的层上总时间对分发速度不敏感，不值得做；MI308X 上可能不同。
 
 换一种机器（MI325X、MI308X）结论可能不同，按第 14 节重测一遍只要几分钟。
