@@ -84,9 +84,9 @@ def down_task_emitter(
     pSortedWeights, num_tokens, num_blocks, active, coords, rows=...) runs the task when `active` (an i1 or Python
     bool), with coords() giving its (block, N tile, expert) and lds a SharedTiles allocation. pOut is an int64 table
     of the ranks' out bases; a sorted ID's token holds its source rank above bit remote_token_shift.
-    combine "store": each row is stored (written through, sc0 sc1 nt) instead of added; pOut then holds the address
-    of row 0 of each rank's rows, in this rank's memory or a peer's. emit's table_offset (wave uniform, bytes)
-    then picks one of several such tables in pOut for the task.
+    combine "store": each row is stored (written through, sc0 sc1 nt; 16 bytes per lane) instead of added; pOut
+    then holds the address of row 0 of each rank's rows, in this rank's memory or a peer's. emit's table_offset
+    (wave uniform, bytes) then picks one of several such tables in pOut for the task.
     rows: the block's valid rows (its first rows; wave uniform). The MFMAs of the 64-row A packets past them are
     skipped (a uniform branch per stage).
     wide: pA (a2) of 2 GiB or more, read through a descriptor per block (from a 64-bit base).
@@ -638,26 +638,48 @@ def down_task_emitter(
             write_base = transpose + lane % 16 * TRANSPOSE_PITCH + lane // 16 * 2
             read_base = transpose + lane // 32 * TRANSPOSE_PITCH + lane % 32
             column_base = n_tile * (TILE_N * 2) + wave_n * wave_bytes + lane % 32 * 4
+            # combine "store": 16 bytes per lane. Lane l takes dwords [4 (l % 8), +4) of rows l // 8 and l // 8 + 8
+            # of a slice, so a store covers eight rows x 128 bytes and a slice takes two stores per column group
+            # where the atomics (a packed BF16 pair per lane) take eight.
+            store_read_base = transpose + lane // 8 * TRANSPOSE_PITCH + lane % 8 * 4
+            store_column_base = (
+                n_tile * (TILE_N * 2) + wave_n * wave_bytes + lane % 8 * 16
+            )
             finish_k_loop()
             # LLVM does not count the asm atomics: retire every load first so no later vmcnt wait covers them.
             rocdl.s_waitcnt(vmcnt=0)
             for j in range_constexpr(m_slices):
-                # Atomic i of a group covers rows 2i (lanes 0-31) and 2i + 1 (lanes 32-63) of slice j.
-                row_offsets = [
-                    fx.Int32(
-                        fx.gpu.shuffle_idx(token_offsets[j], lane // 32 + 2 * i, 64)
-                    )
-                    for i in range_constexpr(8)
-                ]
-                row_addresses = []
-                for i in range_constexpr(8):
-                    source = lane // 32 + 2 * i
-                    lo = fx.Uint32(fx.gpu.shuffle_idx(row_lo[j], source, 64))
-                    hi = fx.Uint32(fx.gpu.shuffle_idx(row_hi[j], source, 64))
-                    row_addresses.append(
-                        ((fx.Uint64(hi) << 32) | fx.Uint64(lo))
-                        + fx.Uint64(fx.Uint32(column_base))
-                    )
+                if const_expr(STORE):
+                    # Store k of a group covers rows l // 8 + 8 k (lane l) of slice j.
+                    store_valid, store_addresses = [], []
+                    for k in range_constexpr(2):
+                        source = lane // 8 + 8 * k
+                        store_valid.append(
+                            fx.Int32(fx.gpu.shuffle_idx(token_offsets[j], source, 64))
+                        )
+                        lo = fx.Uint32(fx.gpu.shuffle_idx(row_lo[j], source, 64))
+                        hi = fx.Uint32(fx.gpu.shuffle_idx(row_hi[j], source, 64))
+                        store_addresses.append(
+                            ((fx.Uint64(hi) << 32) | fx.Uint64(lo))
+                            + fx.Uint64(fx.Uint32(store_column_base))
+                        )
+                else:
+                    # Atomic i of a group covers rows 2i (lanes 0-31) and 2i + 1 (lanes 32-63) of slice j.
+                    row_offsets = [
+                        fx.Int32(
+                            fx.gpu.shuffle_idx(token_offsets[j], lane // 32 + 2 * i, 64)
+                        )
+                        for i in range_constexpr(8)
+                    ]
+                    row_addresses = []
+                    for i in range_constexpr(8):
+                        source = lane // 32 + 2 * i
+                        lo = fx.Uint32(fx.gpu.shuffle_idx(row_lo[j], source, 64))
+                        hi = fx.Uint32(fx.gpu.shuffle_idx(row_hi[j], source, 64))
+                        row_addresses.append(
+                            ((fx.Uint64(hi) << 32) | fx.Uint64(lo))
+                            + fx.Uint64(fx.Uint32(column_base))
+                        )
                 for c in range_constexpr(col_groups):
                     for n_local in range_constexpr(4):
                         lds_view(write_base + n_local * 8, 2).store(
@@ -666,6 +688,66 @@ def down_task_emitter(
                                 fx.Int32,
                             )
                         )
+                    if const_expr(STORE):
+                        # Two 8-byte LDS reads per store: the rows of the transpose are 8-byte aligned (pitch 34).
+                        words = []
+                        for k in range_constexpr(2):
+                            for h in range_constexpr(2):
+                                pair = Vec(
+                                    lds_view(
+                                        store_read_base
+                                        + 8 * k * TRANSPOSE_PITCH
+                                        + 2 * h,
+                                        2,
+                                    ).load()
+                                )
+                                words += [
+                                    pair[e].ir_value() for e in range_constexpr(2)
+                                ]
+                        # One opaque copy of the LDS reads, as for the atomics below (same raw asm, same reason).
+                        copies = llvm.inline_asm(
+                            ir.Type.parse(
+                                "!llvm.struct<(" + ", ".join(["i32"] * 8) + ")>"
+                            ),
+                            words,
+                            "",
+                            ",".join(["=v"] * 8 + [str(i) for i in range(8)]),
+                            has_side_effects=True,
+                        )
+                        for k in range_constexpr(2):
+                            data = Vec.from_elements(
+                                [
+                                    fx.Int32(
+                                        llvm.extractvalue(T.i32, copies, [4 * k + e])
+                                    )
+                                    for e in range_constexpr(4)
+                                ],
+                                fx.Int32,
+                            )
+                            if store_valid[k] >= 0:
+                                # Raw asm: the rows are 64-bit addresses on 8 ranks, one per lane, so no
+                                # wave-uniform buffer resource covers them, and fx.generic_store has no form with
+                                # this package's P2P cache bits (sc0 sc1 nt): a system-scope store with
+                                # nontemporal=True comes out as sc0 sc1 (FlyDSL 0.5.3, gfx942 compile-only probe).
+                                # LLVM's hazard recognizer does not see asm: on gfx940+ a store of more than
+                                # 8 bytes reads its data registers for two more wait states
+                                # (has12DWordStoreHazard), and the next group's first multiply may write one of
+                                # them. Without the s_nop about 1% of the rows landed with that product, or 0, in
+                                # the first dword of lanes 4-7 (8 x MI300X, landing buffers compared row by row
+                                # with the dword stores'); s_nop 1 is those two wait states.
+                                llvm.inline_asm(
+                                    None,
+                                    [
+                                        (
+                                            store_addresses[k] + fx.Uint64(c * 128)
+                                        ).ir_value(),
+                                        data.ir_value(),
+                                    ],
+                                    "global_store_dwordx4 $0, $1, off sc0 sc1 nt\n\ts_nop 1",
+                                    "v,v",
+                                    has_side_effects=True,
+                                )
+                        continue
                     # One opaque copy of all 8 LDS reads: one wait, and LLVM cannot sink a read into its
                     # atomic's branch (which serializes 8 LDS round trips). Raw asm: FlyDSL 0.5.2 has no stable
                     # opaque value; without it the kernel has 125 more instructions (gfx942 compile-only probe).
@@ -688,20 +770,13 @@ def down_task_emitter(
                             # Raw asm: the rows are 64-bit addresses on 8 ranks, one per lane, so no wave-uniform
                             # buffer resource (fx.rocdl.BufferAtomicPkAdd) covers them, and fx.atomic_add on a
                             # <2 x bf16> pointer fails an alignment assertion in FlyDSL 0.5.2 (compile-only probe).
-                            # The store form keeps the atomic's place and operands. fx.generic_store has no
-                            # form with this package's P2P cache bits (sc0 sc1 nt): a system-scope store with
-                            # nontemporal=True comes out as sc0 sc1 (FlyDSL 0.5.3, gfx942 compile-only probe).
                             llvm.inline_asm(
                                 None,
                                 [
                                     (row_addresses[i] + fx.Uint64(c * 128)).ir_value(),
                                     value.ir_value(),
                                 ],
-                                (
-                                    "global_store_dword $0, $1, off sc0 sc1 nt"
-                                    if STORE
-                                    else "global_atomic_pk_add_bf16 $0, $1, off"
-                                ),
+                                "global_atomic_pk_add_bf16 $0, $1, off",
                                 "v,v",
                                 has_side_effects=True,
                             )
