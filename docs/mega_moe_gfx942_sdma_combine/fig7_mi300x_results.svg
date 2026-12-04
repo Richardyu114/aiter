@@ -10,59 +10,70 @@
 <text x="113.022" y="82" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#191919">sdma</text>
 <line x1="166.582" y1="78" x2="180.582" y2="78" stroke="#f47230" stroke-width="2"/>
 <text x="185.582" y="82" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#191919">atomic（基准）</text>
-<text x="24" y="102" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#666666">圆点：轮换着跑，三遍的平均；竖线：各遍的范围；菱形：各占一个进程单独跑</text>
-<rect x="66" y="354" width="386" height="92" rx="0" fill="#f1f1f1"/>
-<line x1="66" y1="492" x2="452" y2="492" stroke="#e7e7e7" stroke-width="1"/>
-<line x1="66" y1="308" x2="452" y2="308" stroke="#e7e7e7" stroke-width="1"/>
-<line x1="66" y1="216" x2="452" y2="216" stroke="#e7e7e7" stroke-width="1"/>
-<line x1="66" y1="124" x2="452" y2="124" stroke="#e7e7e7" stroke-width="1"/>
-<text x="58" y="496" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">−2%</text>
-<text x="58" y="404" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">0</text>
-<text x="58" y="312" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">+2%</text>
-<text x="58" y="220" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">+4%</text>
-<text x="58" y="128" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">+6%</text>
-<line x1="66" y1="400" x2="452" y2="400" stroke="#f47230" stroke-width="2"/>
-<text x="72" y="393" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#666666">atomic</text>
-<text x="72" y="417" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#666666">灰带：±1%，读数的分辨率</text>
-<line x1="101.25" y1="340.2" x2="101.25" y2="289.6" stroke="#00b894" stroke-width="2"/>
-<circle cx="101.25" cy="321.8" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
-<polygon points="83.25,306.6 89.25,312.6 83.25,318.6 77.25,312.6" fill="#00b894" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
-<line x1="127.25" y1="275.8" x2="127.25" y2="206.8" stroke="#257de0" stroke-width="2"/>
-<circle cx="127.25" cy="243.6" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<polygon points="145.25,237.6 151.25,243.6 145.25,249.6 139.25,243.6" fill="#257de0" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="30" cy="100" r="5" fill="#666666" stroke="#ffffff" stroke-width="2"/>
+<text x="41" y="104" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#666666">分支的代码，轮换着跑</text>
+<circle cx="175" cy="100" r="4" fill="#ffffff" stroke="#666666" stroke-width="2"/>
+<text x="185" y="104" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#666666">dword 的写</text>
+<polygon points="271.116,94 277.116,100 271.116,106 265.116,100" fill="#666666" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<text x="282.116" y="104" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#666666">分支的代码，一直用它</text>
+<rect x="66" y="309" width="386" height="91.5" rx="0" fill="#f1f1f1"/>
+<line x1="66" y1="446.25" x2="452" y2="446.25" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="66" y1="263.25" x2="452" y2="263.25" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="66" y1="171.75" x2="452" y2="171.75" stroke="#e7e7e7" stroke-width="1"/>
+<text x="58" y="450.25" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">−2%</text>
+<text x="58" y="358.75" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">0</text>
+<text x="58" y="267.25" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">+2%</text>
+<text x="58" y="175.75" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" text-anchor="end" fill="#666666">+4%</text>
+<line x1="66" y1="354.75" x2="452" y2="354.75" stroke="#f47230" stroke-width="2"/>
+<text x="72" y="415.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#666666">灰带：±1%，读数的分辨率</text>
+<line x1="77.25" y1="258.675" x2="88.25" y2="318.15" stroke="#00b894" stroke-width="1.5" stroke-opacity="0.55"/>
+<circle cx="77.25" cy="258.675" r="4" fill="#ffffff" stroke="#00b894" stroke-width="2"/>
+<circle cx="88.25" cy="318.15" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
+<line x1="123.25" y1="185.475" x2="134.25" y2="254.1" stroke="#257de0" stroke-width="1.5" stroke-opacity="0.55"/>
+<circle cx="123.25" cy="185.475" r="4" fill="#ffffff" stroke="#257de0" stroke-width="2"/>
+<circle cx="134.25" cy="254.1" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="114.25" y="512" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">2048</text>
-<line x1="197.75" y1="317.2" x2="197.75" y2="285" stroke="#00b894" stroke-width="2"/>
-<circle cx="197.75" cy="308" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
-<polygon points="179.75,306.6 185.75,312.6 179.75,318.6 173.75,312.6" fill="#00b894" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
-<line x1="223.75" y1="321.8" x2="223.75" y2="289.6" stroke="#257de0" stroke-width="2"/>
-<circle cx="223.75" cy="317.2" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<polygon points="241.75,292.8 247.75,298.8 241.75,304.8 235.75,298.8" fill="#257de0" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<line x1="173.75" y1="267.825" x2="184.75" y2="327.3" stroke="#00b894" stroke-width="1.5" stroke-opacity="0.55"/>
+<circle cx="173.75" cy="267.825" r="4" fill="#ffffff" stroke="#00b894" stroke-width="2"/>
+<circle cx="184.75" cy="327.3" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
+<line x1="219.75" y1="263.25" x2="230.75" y2="331.875" stroke="#257de0" stroke-width="1.5" stroke-opacity="0.55"/>
+<circle cx="219.75" cy="263.25" r="4" fill="#ffffff" stroke="#257de0" stroke-width="2"/>
+<circle cx="230.75" cy="331.875" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="210.75" y="512" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">4096</text>
-<line x1="294.25" y1="354" x2="294.25" y2="326.4" stroke="#00b894" stroke-width="2"/>
-<circle cx="294.25" cy="340.2" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
-<polygon points="276.25,366.4 282.25,372.4 276.25,378.4 270.25,372.4" fill="#00b894" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
-<line x1="320.25" y1="294.2" x2="320.25" y2="225.2" stroke="#257de0" stroke-width="2"/>
-<circle cx="320.25" cy="280.4" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<polygon points="338.25,182.4 344.25,188.4 338.25,194.4 332.25,188.4" fill="#257de0" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<line x1="270.25" y1="290.7" x2="281.25" y2="318.15" stroke="#00b894" stroke-width="1.5" stroke-opacity="0.55"/>
+<circle cx="270.25" cy="290.7" r="4" fill="#ffffff" stroke="#00b894" stroke-width="2"/>
+<circle cx="281.25" cy="318.15" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
+<line x1="296.25" y1="427.95" x2="296.25" y2="400.5" stroke="#00b894" stroke-width="2"/>
+<polygon points="296.25,408.725 301.75,414.225 296.25,419.725 290.75,414.225" fill="#00b894" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<line x1="316.25" y1="235.8" x2="327.25" y2="240.375" stroke="#257de0" stroke-width="1.5" stroke-opacity="0.55"/>
+<circle cx="316.25" cy="235.8" r="4" fill="#ffffff" stroke="#257de0" stroke-width="2"/>
+<circle cx="327.25" cy="240.375" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<line x1="342.25" y1="217.5" x2="342.25" y2="180.9" stroke="#257de0" stroke-width="2"/>
+<polygon points="342.25,193.7 347.75,199.2 342.25,204.7 336.75,199.2" fill="#257de0" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
 <text x="307.25" y="512" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">8192</text>
-<line x1="390.75" y1="381.6" x2="390.75" y2="358.6" stroke="#00b894" stroke-width="2"/>
-<circle cx="390.75" cy="372.4" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
-<polygon points="372.75,389.4 378.75,395.4 372.75,401.4 366.75,395.4" fill="#00b894" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
-<line x1="416.75" y1="450.6" x2="416.75" y2="432.2" stroke="#257de0" stroke-width="2"/>
-<circle cx="416.75" cy="446" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<polygon points="434.75,430.8 440.75,436.8 434.75,442.8 428.75,436.8" fill="#257de0" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<line x1="366.75" y1="318.15" x2="377.75" y2="373.05" stroke="#00b894" stroke-width="1.5" stroke-opacity="0.55"/>
+<circle cx="366.75" cy="318.15" r="4" fill="#ffffff" stroke="#00b894" stroke-width="2"/>
+<circle cx="377.75" cy="373.05" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
+<line x1="392.75" y1="386.775" x2="392.75" y2="382.2" stroke="#00b894" stroke-width="2"/>
+<polygon points="392.75,378.988 398.25,384.488 392.75,389.988 387.25,384.488" fill="#00b894" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<line x1="412.75" y1="395.925" x2="423.75" y2="446.25" stroke="#257de0" stroke-width="1.5" stroke-opacity="0.55"/>
+<circle cx="412.75" cy="395.925" r="4" fill="#ffffff" stroke="#257de0" stroke-width="2"/>
+<circle cx="423.75" cy="446.25" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<line x1="438.75" y1="427.95" x2="438.75" y2="432.525" stroke="#257de0" stroke-width="2"/>
+<polygon points="438.75,424.738 444.25,430.238 438.75,435.738 433.25,430.238" fill="#257de0" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
 <text x="403.75" y="512" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">16384</text>
 <text x="259" y="532" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" text-anchor="middle" fill="#666666">每 rank 行数（16384 行在容量 16384 的实例上）</text>
-<text x="136.25" y="197.8" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">+3.4%</text>
-<text x="188.75" y="276" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">+2.0%</text>
-<text x="338.25" y="176.4" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">+4.6%</text>
-<text x="320.25" y="314.2" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">+2.6%</text>
-<text x="425.75" y="470.6" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">−1.0%</text>
-<text x="24" y="562" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">8192 行时 sdma 单独跑（+4.6%）比轮换着跑（+2.6%）更慢：</text>
-<text x="24" y="582" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">一次 sdma 调用会拖慢紧跟着的下一次调用（13.5）。</text>
+<text x="134.25" y="274.1" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">+2.2%</text>
+<text x="230.75" y="351.875" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">+0.5%</text>
+<text x="321.25" y="260.375" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">+2.5%</text>
+<text x="342.25" y="169.9" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">+3.0% 到 +3.8%</text>
+<text x="296.25" y="446.95" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">−1.0% 到 −1.6%</text>
+<text x="417.75" y="466.25" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#191919">−2.0%</text>
+<text x="24" y="562" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">8192 行以内 sdma 都更慢；store 在 atomic 上下 1% 左右，分不开。</text>
+<text x="24" y="582" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#191919">一直用 sdma（菱形）比轮换着跑更慢：它让时钟更低（13.5）。</text>
 <line x1="474" y1="24" x2="474" y2="608" stroke="#e7e7e7" stroke-width="1"/>
 <text x="488" y="36" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="600" fill="#191919">B  8192 行：相对 atomic 省下的和多付的</text>
-<text x="488" y="56" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">分阶段计时（13.2），单位微秒；往左是省下的，往右是多付的</text>
+<text x="488" y="56" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">分阶段计时（13.2，dword 的写），微秒；往左是省下的，往右是多付的</text>
 <circle cx="494" cy="78" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
 <text x="507" y="82" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#191919">store</text>
 <circle cx="564.022" cy="78" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
@@ -111,7 +122,7 @@
 <text x="488" y="368" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#666666">各项分别取中位数，加起来和合计差一二十微秒；不同遍之间也有几十微秒的出入。</text>
 <line x1="488" y1="388" x2="936" y2="388" stroke="#e7e7e7" stroke-width="1"/>
 <text x="488" y="414" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="14" font-weight="600" fill="#191919">C  2048 行：直接写的尾部越多，sdma 越接近 store</text>
-<text x="488" y="434" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">相对 atomic；横轴是每个任务队列最后直接写的块数（TAIL_BLOCKS）</text>
+<text x="488" y="434" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12.5" fill="#666666">dword 的写，相对 atomic；横轴：队列最后直接写的块数 TAIL_BLOCKS</text>
 <circle cx="494" cy="454" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="507" y="458" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif" font-size="12" fill="#191919">sdma</text>
 <circle cx="566.56" cy="454" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
