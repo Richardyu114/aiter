@@ -23,4 +23,6 @@ pybind11==3.0.4
 ninja==1.13.0
 # flydsl publishes Linux-only wheels.
 flydsl==0.5.5; sys_platform != "win32"
+# pyhip backs aiter/ops/pyhip (gfx942 a8w4 MoE). It has no release, so a git branch.
+pyhip @ git+https://github.com/Richardyu114/pyhip.git@kimi-k31-pro-gfx942 ; sys_platform != "win32"
 safetensors==0.8.0

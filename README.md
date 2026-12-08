@@ -126,6 +126,10 @@ To install it manually:
 pip install -r requirements.txt
 ```
 
+### pyhip
+
+On gfx942, the a8w4 fused MoE (FP8 activations, MXFP4 weights) can also run on the kernels of [pyhip](https://github.com/Richardyu114/pyhip/tree/kimi-k31-pro-gfx942), a second backend that is off by default. With `AITER_USE_PYHIP_A8W4_MOE=1`, `shuffle_moe_a8w4_gfx942` lays the expert weights out for those kernels and `fused_moe` runs them on such weights. Experts they do not run, and expert-parallel ranks, keep AITER's own kernels. pyhip is installed automatically, from that git branch, by `python3 -m pip install -e .` and by `pip install -r requirements.txt`.
+
 ### Triton
 
 AITER includes Triton-based operators that require Triton from AMD PyPI, with the correct version selected based on your ROCm installation. For an editable installation, run the install script before `pip install -e .` as shown above.

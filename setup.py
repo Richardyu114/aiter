@@ -36,6 +36,11 @@ ENABLE_CK = int(os.environ.get("ENABLE_CK", "1"))
 IS_WINDOWS = sys.platform == "win32"
 # flydsl publishes Linux-only wheels.
 FLYDSL_REQUIRES = [] if IS_WINDOWS else [FLYDSL_VERSION]
+# pyhip backs aiter/ops/pyhip (gfx942 a8w4 MoE). It has no release, so a git branch.
+PYHIP_VERSION = (
+    "pyhip @ git+https://github.com/Richardyu114/pyhip.git@kimi-k31-pro-gfx942"
+)
+PYHIP_REQUIRES = [] if IS_WINDOWS else [PYHIP_VERSION]
 # Single skip-C++/HIP-build gate.
 AITER_TRITON_ONLY = os.environ.get("AITER_TRITON_ONLY", "0") == "1"
 
@@ -522,6 +527,7 @@ else:
         "psutil",
         "packaging",
         *FLYDSL_REQUIRES,
+        *PYHIP_REQUIRES,
     ]
 
 setup(

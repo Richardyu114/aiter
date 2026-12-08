@@ -613,3 +613,40 @@ def shuffle_scale_a8w4_gfx942(s_a16w4_u8):
     assert s.numel() % 256 == 0, "scale bytes must be a multiple of 256"
     out = s.reshape(-1, 4, 16, 2, 2).permute(0, 3, 4, 2, 1).contiguous()
     return _mark_a8w4_gfx942(out, s_a16w4_u8)
+
+
+def shuffle_moe_a8w4_gfx942(w1, w2, w1_scale, w2_scale, is_ep=False):
+    """Lay MXFP4 experts and their E8M0 scales out for the gfx942 a8w4 MoE kernels
+    that will run them. Returns ``(w1, w2, w1_scale, w2_scale)``.
+
+    The inputs are the experts after AITER's MXFP4 preshuffle, the layout its a16w4
+    kernels read and the a8w4 layouts are made from: ``w1`` (rows [gate; up]) and
+    ``w2`` out of ``shuffle_weight_a16w4(w, 16, False)``, their scales out of
+    ``shuffle_scale_a16w4(s, E, False)``. ``is_ep`` says they are the experts of one
+    expert-parallel rank, which ``fused_moe`` runs with an ``expert_mask``.
+
+    By default the result is the layout of AITER's own kernels: W1 and its scale
+    through ``shuffle_weight_a8w4_gfx942`` / ``shuffle_scale_a8w4_gfx942``, W2 and its
+    scale untouched. ``AITER_USE_PYHIP_A8W4_MOE=1`` selects the kernels of pyhip
+    (aiter.ops.pyhip.moe_a8w4), whose layout changes all four tensors. Experts or a
+    GPU they do not run, and expert parallelism, keep the default, with a warning.
+    ``fused_moe`` tells the two layouts apart.
+
+    The returned W1 and W1 scale carry ``a8w4_gfx942_layout``: True for the default
+    layout, False for pyhip's. Views, copies and ``nn.Parameter`` wrapping drop it,
+    so a caller that wraps the result must carry it over to the final tensors.
+    """
+    from aiter.ops.pyhip import moe_a8w4 as pyhip_moe_a8w4
+
+    if not pyhip_moe_a8w4.selected(w1, w2, is_ep=is_ep):
+        return (
+            shuffle_weight_a8w4_gfx942(w1),
+            w2,
+            shuffle_scale_a8w4_gfx942(w1_scale),
+            w2_scale,
+        )
+    out = pyhip_moe_a8w4.shuffle_moe(w1, w2, w1_scale, w2_scale)
+    for dst, src in zip(out[:2], (w1, w2)):
+        dst.is_shuffled = getattr(src, "is_shuffled", False)
+    out[0].a8w4_gfx942_layout = out[2].a8w4_gfx942_layout = False
+    return out

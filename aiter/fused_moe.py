@@ -191,6 +191,7 @@ from aiter.ops.opus import moe_stage2_a8w4 as _opus_a8w4
 from aiter.ops.opus.moe_stage1_a8w4 import (
     opus_a8w4_stage1_wrapper as _opus_a8w4_stage1_wrapper,
 )
+from aiter.ops.pyhip import moe_a8w4 as _pyhip_moe_a8w4
 from aiter.plugin import route as _route
 from aiter.presorted_moe import (  # noqa: F401  register_presorted_moe is public
     aux_sort_capacity,
@@ -1154,6 +1155,45 @@ def _fused_moe_impl(
         output, (M, model_dim), dtype, hidden_states.device
     )
     _validate_output_buffer_no_overlap(output, hidden_states)
+    # Experts that shuffle_moe_a8w4_gfx942 laid out for the kernels of pyhip
+    # (AITER_USE_PYHIP_A8W4_MOE=1): no other kernel reads that layout, so the call
+    # runs there or raises.
+    if _pyhip_moe_a8w4.is_moe_shuffled(w1, w2, w1_scale, w2_scale):
+        return _return_output(
+            _pyhip_moe_a8w4.fused_moe_a8w4(
+                hidden_states,
+                w1,
+                w2,
+                topk_weight,
+                topk_ids,
+                w1_scale=w1_scale,
+                w2_scale=w2_scale,
+                activation=activation,
+                quant_type=quant_type,
+                gate_mode=gate_mode,
+                dtype=dtype,
+                quant_dtype_a=quant_dtype_a,
+                quant_dtype_a2=quant_dtype_a2,
+                beta=beta,
+                linear_beta=linear_beta,
+                swiglu_limit=swiglu_limit,
+                expert_mask=expert_mask,
+                num_local_tokens=num_local_tokens,
+                stage2_scatter=stage2_scatter,
+                doweight_stage1=doweight_stage1,
+                a1_scale=a1_scale,
+                a2_scale=a2_scale,
+                bias1=bias1,
+                bias2=bias2,
+                deterministic=deterministic,
+                w1_global_scale=w1_global_scale,
+                w2_global_scale=w2_global_scale,
+                post_gemm2_rms_weight=post_gemm2_rms_weight,
+                stage_hooks=(_stage1_extra_args, _stage2_extra_args, _stage2_override),
+                output=output,
+            ),
+            output,
+        )
     quant_type = quant_remap.get(quant_type, quant_type)
     q_dtype_w = w1.dtype
     if (w1_global_scale is not None or w2_global_scale is not None) and (
