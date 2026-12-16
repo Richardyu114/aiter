@@ -188,7 +188,10 @@ def chunk_kimi_delta_attn(
             Integer `[N]`. Snapshot each sequence's state after this many of its
             tokens. `0` skips the sequence. An offset that is not a multiple of
             32 or not less than the sequence length writes nothing. Needs
-            `cu_seqlens` or `B` sequences, and the gfx950 Gluon FlashKDA path.
+            `cu_seqlens` or `B` sequences, and the FlashKDA path. The Gluon
+            route (gfx950, gfx1250) and the Triton route write the snapshots.
+            The Triton route is tested and tuned on gfx942 with 304 CUs
+            (MI325X) only.
         checkpoint_state_indices (torch.Tensor, optional):
             Integer `[N]` destination row per sequence; a negative row skips the
             sequence. Default: row `n` for sequence `n`.

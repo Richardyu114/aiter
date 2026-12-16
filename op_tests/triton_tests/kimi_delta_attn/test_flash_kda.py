@@ -16,6 +16,7 @@ error rather than allclose.
 import contextlib
 import importlib
 import inspect
+import itertools
 import math
 
 import pytest
@@ -556,6 +557,22 @@ def test_segment_length_cap(monkeypatch):
             assert choose(n_chunks, 1, H, K_DIM) <= 64, (n_chunks, H)
     monkeypatch.setattr(_flash_kda, "_seg_limits", lambda: (32, False))
     assert choose(long_seq, 1, 1, K_DIM) == long_seq // _flash_kda._SEG_MAX_SEGMENTS
+
+
+def test_published_segment_gate(monkeypatch):
+    """With a published block limit, the Triton schedule segments a batch only
+    when its longest sequence holds most of the chunks and is long enough."""
+    monkeypatch.delenv("CHUNK_DELTA_ATTN_FLASH_KDA_SEG", raising=False)
+    monkeypatch.setattr(_flash_kda, "_seg_gate", lambda: (80, 0.36))
+    monkeypatch.setattr(_flash_kda, "get_num_sms", lambda: 304)
+    choose = _flash_kda._choose_chunks_per_seg
+    H = 12
+    # Four equal sequences fill the limit; one long and three short ones do not.
+    assert choose(128, 4, H, K_DIM, n_chunks_total=4 * 128) == 128
+    assert choose(128, 4, H, K_DIM, n_chunks_total=128 + 3 * 4) < 128
+    # Two equal sequences are below the limit, but not when they are short.
+    assert choose(128, 2, H, K_DIM, n_chunks_total=2 * 128) < 128
+    assert choose(79, 2, H, K_DIM, n_chunks_total=2 * 79) == 79
 
 
 # A weak gate is the only setting that exposes the intra-chunk inverse. At the
@@ -1179,11 +1196,9 @@ def _checkpoint_call(lens, H=12, norm=False, seed=3):
     return args, kw, h0
 
 
-def _skip_unless_gluon_checkpoints():
+def _skip_unless_gluon_pass_c():
     if _flash_kda.DEVICE_ARCH != "gfx950" and not _flash_kda._IS_GFX1250_FAMILY:
-        pytest.skip(
-            "prefill checkpoints are written on the gfx950 and gfx1250 Gluon paths"
-        )
+        pytest.skip("the Gluon pass C runs on gfx950 and gfx1250")
 
 
 @pytest.mark.parametrize(
@@ -1198,7 +1213,6 @@ def _skip_unless_gluon_checkpoints():
 def test_checkpoint_matches_prefix_state(lens, offsets, norm):
     """A checkpoint holds the state after `offset` tokens (a prefill of that
     prefix), and the output and final state match a call without checkpoints."""
-    _skip_unless_gluon_checkpoints()
     H, n = 12, len(lens)
     args, kw, h0 = _checkpoint_call(lens, H, norm)
     cache0 = kw["state_cache"].clone()
@@ -1249,7 +1263,6 @@ def test_checkpoint_matches_prefix_state(lens, offsets, norm):
 def test_unusable_checkpoint_offsets_write_nothing():
     """Offsets that are not a chunk multiple, or not inside the sequence, store
     nothing and leave the call unchanged."""
-    _skip_unless_gluon_checkpoints()
     lens, offsets = [1024] * 4, [100, 63, 65, 1024]
     _, kw, _ = _checkpoint_call(lens)
     cache0 = kw["state_cache"].clone()
@@ -1270,7 +1283,6 @@ def test_unusable_checkpoint_offsets_write_nothing():
 def test_checkpoint_negative_row_and_state_cache_destination():
     """A negative row skips its sequence; the destination can be the paged
     state cache itself (its free row 0 here)."""
-    _skip_unless_gluon_checkpoints()
     lens = [2048, 2048]
     _, kw, _ = _checkpoint_call(lens)
     cache = kw["state_cache"]
@@ -1294,23 +1306,31 @@ def test_checkpoint_negative_row_and_state_cache_destination():
     assert not torch.equal(cache[1:3], cache0[1:3])  # final states written
 
 
-def test_checkpoints_need_the_gfx950_gluon_path():
-    """Routes that cannot write checkpoints refuse them."""
-    with _route(k1=False, k2=False):
-        _, kw, _ = _checkpoint_call([256])
-        with pytest.raises(NotImplementedError):
+@pytest.mark.parametrize("lens,offsets", [([256, 96], [128, 64]), ([7680], [6144])])
+def test_triton_route_writes_the_same_checkpoints(lens, offsets):
+    """The Triton pass C stores the checkpoints that the default route stores."""
+    n = len(lens)
+    _, kw, _ = _checkpoint_call(lens)
+    cache0 = kw["state_cache"].clone()
+    ckpts = []
+    for triton_only in (False, True):
+        ckpt = torch.full((n, 12, K_DIM, K_DIM), float("nan"), device=device)
+        kw["state_cache"].copy_(cache0)
+        with _route(k1=False, k2=False) if triton_only else contextlib.nullcontext():
             chunk_kimi_delta_attn(
                 **kw,
-                checkpoint_state=torch.zeros(1, 12, K_DIM, K_DIM, device=device),
-                checkpoint_offsets=torch.tensor([128], device=device),
+                checkpoint_state=ckpt,
+                checkpoint_offsets=torch.tensor(offsets, device=device),
             )
+        ckpts.append(ckpt)
+    assert torch.isfinite(ckpts[1]).all()
+    assert rel_err(ckpts[1], ckpts[0]) < 2e-2
 
 
 def test_checkpoint_into_padded_vllm_state_cache():
     """vLLM's layout: the destination is the padded paged cache itself, offsets
     are int32 and rows without a checkpoint are NULL_BLOCK_ID (0) with offset 0.
     The snapshots land in the cache; row 0 and the padding stay untouched."""
-    _skip_unless_gluon_checkpoints()
     H, lens = 12, [2048, 2048, 512]
     n = len(lens)
     _, kw, h0 = _checkpoint_call(lens, H)
@@ -1371,7 +1391,7 @@ def test_cu_seqlens_cpu_matches_device_plan(lens):
 @pytest.mark.parametrize("checkpoints", [False, True])
 def test_cu_seqlens_cpu_call_does_not_sync(checkpoints):
     """With cu_seqlens_cpu the gfx950 Gluon path never waits on the device."""
-    _skip_unless_gluon_checkpoints()
+    _skip_unless_gluon_pass_c()
     lens = [2136, 4608, 300]
     _, kw, _ = _checkpoint_call(lens, norm=True)
     kw["cu_seqlens_cpu"] = kw["cu_seqlens"].cpu()
@@ -1393,3 +1413,86 @@ def test_warmup_runs():
     from aiter.ops.triton.kimi_delta_attn import warmup_chunk_kimi_delta_attn
 
     warmup_chunk_kimi_delta_attn(beta_token_stride=12 * 3, state_row_stride=None)
+
+
+def _triton_variants():
+    """The compiled variants of the FlashKDA Triton kernels."""
+    found = set()
+    for name in (
+        "_flash_kda_prepare_kernel",
+        "_flash_kda_segment_kernel",
+        "_flash_kda_seg_scan_kernel",
+    ):
+        kernel = getattr(_flash_kda, name)
+        while not hasattr(kernel, "device_caches"):
+            kernel = kernel.fn
+        for cache in kernel.device_caches.values():
+            found.update((name, key) for key in cache[0])
+    return found
+
+
+@pytest.mark.parametrize("checkpoints", [False, True])
+@pytest.mark.parametrize(
+    "lens",
+    [
+        [33],
+        [2112],
+        [16384],
+        [192, 160, 160],
+        [9170, 7214],
+        [3277] * 5,
+        [2047] * 8,
+        [1024] * 16,
+    ],
+)
+def test_warmup_compiles_the_variants_of_a_serving_step(lens, checkpoints):
+    """After the warmup, a prefill step compiles no Triton kernel variant. The
+    step keeps its states in a pool of more than 2 GiB, as a server does."""
+    if _flash_kda.DEVICE_ARCH != "gfx942":
+        pytest.skip("the Triton kernels serve gfx942")
+    from aiter.ops.triton.kimi_delta_attn import warmup_chunk_kimi_delta_attn
+
+    H, D, T, n = 12, K_DIM, sum(lens), len(lens)
+    warmup_chunk_kimi_delta_attn(num_heads=H, norm=False)
+    before = _triton_variants()
+
+    def zeros(*shape, dtype=dtype):
+        return torch.zeros(shape, dtype=dtype, device=device)
+
+    slots = (1 << 31) // (H * D * D * 4) + 2
+    pool = torch.empty(slots, H, D, D, dtype=torch.float32, device=device)
+    pool[:n] = 0
+    bounds = [0, *itertools.accumulate(lens)]
+    extra = {}
+    if checkpoints:
+        extra = {
+            "checkpoint_state": zeros(n, H, D, D, dtype=torch.float32),
+            "checkpoint_offsets": torch.tensor(
+                [(x - 1) // 64 * 64 for x in lens], dtype=torch.int32, device=device
+            ),
+            "checkpoint_state_indices": torch.arange(n, device=device),
+        }
+    chunk_kimi_delta_attn(
+        zeros(1, T, H, D),
+        zeros(1, T, H, D),
+        zeros(1, T, H, D),
+        zeros(1, T, H, D),
+        zeros(1, T, H),
+        A_log=zeros(H, dtype=torch.float32),
+        dt_bias=zeros(H * D, dtype=torch.float32),
+        use_qk_l2norm_in_kernel=True,
+        use_gate_in_kernel=True,
+        use_beta_sigmoid_in_kernel=True,
+        safe_gate=True,
+        lower_bound=LOWER_BOUND,
+        state_v_first=True,
+        cu_seqlens=torch.tensor(bounds, dtype=torch.int32, device=device),
+        # The wrapper plans from this host copy.
+        cu_seqlens_cpu=torch.tensor(bounds, dtype=torch.int32, device="cpu"),
+        out=zeros(1, T, H, D),
+        state_cache=pool,
+        state_indices=torch.arange(n, dtype=torch.int32, device=device),
+        has_initial_state=torch.ones(n, dtype=torch.bool, device=device),
+        **extra,
+    )
+    assert _triton_variants() == before

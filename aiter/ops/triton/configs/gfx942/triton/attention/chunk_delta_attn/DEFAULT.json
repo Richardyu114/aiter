@@ -4,5 +4,30 @@
         "BV": 128,
         "num_warps": 4,
         "num_stages": 2
+    },
+    "flash_kda_prepare_kernel": {
+        "num_warps": 2,
+        "num_stages": 2
+    },
+    "flash_kda_segment_kernel": {
+        "candidates": [
+            {
+                "BW": 16,
+                "num_warps": 2,
+                "num_stages": 2
+            }
+        ]
+    },
+    "flash_kda_segment_kernel_dense": {
+        "BW": 16,
+        "num_warps": 2,
+        "num_stages": 1,
+        "MIN_BLOCKS_PER_CU": 2.5
+    },
+    "flash_kda_segments": {
+        "MAX_CHUNKS": 32,
+        "HARD_CAP": false,
+        "MIN_CHUNKS": 80,
+        "MAX_BLOCKS_PER_CU": 0.36
     }
 }

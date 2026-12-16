@@ -161,7 +161,12 @@ _K1_FALLBACK_CONFIG = triton.Config({}, num_warps=2, num_stages=1)
     key=["H", "K", "C"],
     **autotune_cache_kwargs,
 )
-@triton.jit(do_not_specialize=["T"])
+# A size or a small table changes no code path here, so it must not select a
+# compiled variant: a serving run would compile one per batch layout.
+@triton.jit(
+    do_not_specialize=["T", "NT", "TOTAL_TILES"],
+    do_not_specialize_on_alignment=["cu_seqlens", "chunk_indices"],
+)
 def _flash_kda_prepare_kernel(
     q,
     k,
@@ -437,9 +442,35 @@ def _seg_occupancy_class(num_segs: int) -> int:
         "PAGED_H_IN": lambda args: (
             args["state_cache"] is not None and args["h_in"] is None
         ),
+        "HAS_CKPT": lambda args: args.get("ckpt_state") is not None,
+        "HAS_CKPT_ROWS": lambda args: args.get("ckpt_rows") is not None,
     }
 )
-@triton.jit
+# As for the prepare kernel. The state pool and the checkpoint rows are not
+# specialized at all: their size (above or below 2 GiB) is the caller's.
+@triton.jit(
+    do_not_specialize=[
+        "TOTAL_TILES",
+        "NUM_SEGS_CLASS",
+        "cache_stride",
+        "ckpt_stride",
+        "state_cache",
+        "ckpt_state",
+    ],
+    do_not_specialize_on_alignment=[
+        "seg_chunk_base",
+        "seg_nchunks",
+        "seg_tok_base",
+        "seg_tok_end",
+        "seg_seq",
+        "seg_is_last",
+        "state_indices",
+        "has_initial_state",
+        "ckpt_offsets",
+        "ckpt_rows",
+        "ckpt_bos",
+    ],
+)
 def _flash_kda_segment_kernel(
     ws_kd,
     ws_qd,
@@ -479,8 +510,15 @@ def _flash_kda_segment_kernel(
     state_indices=None,
     has_initial_state=None,
     cache_stride=0,
+    ckpt_state=None,
+    ckpt_offsets=None,
+    ckpt_rows=None,
+    ckpt_bos=None,
+    ckpt_stride=0,
     PAGED_CACHE: tl.constexpr = False,
     PAGED_H_IN: tl.constexpr = False,
+    HAS_CKPT: tl.constexpr = False,
+    HAS_CKPT_ROWS: tl.constexpr = False,
 ):
     """Delta-rule recurrence over one segment of chunks.
 
@@ -496,6 +534,10 @@ def _flash_kda_segment_kernel(
 
     With one segment per sequence this degenerates to a plain sequential scan
     and only the third form runs.
+
+    ``ckpt_state``: mid-prefill checkpoints, for the third form. Sequence ``n``
+    stores its state after ``ckpt_offsets[n]`` tokens to row ``ckpt_rows[n]``
+    (default ``n``). ``ckpt_bos`` holds the first token of each sequence.
     """
     # Every V block of a (segment, head) re-reads its chunk workspace; remapped,
     # they land on one XCD and share its L2 instead of each pulling it through
@@ -552,6 +594,24 @@ def _flash_kda_segment_kernel(
     else:
         b_h1 = tl.zeros([64, BW], dtype=tl.float32)
         b_h2 = tl.zeros([64, BW], dtype=tl.float32)
+
+    if HAS_CKPT:
+        # The snapshot point, in tokens into this segment. The state is stored
+        # after chunk ckpt_j - 1 when the point is in the segment and before
+        # the end of the sequence.
+        i_nc = tl.load(seg_seq + i_seg).to(tl.int64)
+        c_pos = tl.load(ckpt_offsets + i_nc).to(tl.int64)
+        rel = c_pos + tl.load(ckpt_bos + i_nc).to(tl.int64) - tok_base
+        n_tok = tok_end - tok_base
+        c_row = i_nc
+        if HAS_CKPT_ROWS:
+            c_row = tl.load(ckpt_rows + i_nc).to(tl.int64)
+        c_ok = (c_pos > 0) & (c_pos % C == 0) & (rel > 0) & (c_row >= 0)
+        c_ok = c_ok & (
+            (rel < n_tok) | ((rel == n_tok) & (tl.load(seg_is_last + i_seg) == 0))
+        )
+        ckpt_j = tl.where(c_ok, rel // C, -1)
+        c_off = c_row * ckpt_stride + i_h * V * K + o_w[None, :] * K
 
     for j in range(n_chunks):
         ws_idx = i_h * TOTAL_TILES + chunk_base + j
@@ -610,6 +670,11 @@ def _flash_kda_segment_kernel(
 
         b_h1 = b_h1 * b_gt1[:, None] + tl.dot(b_kr1_t, b_U_bf).to(tl.float32)
         b_h2 = b_h2 * b_gt2[:, None] + tl.dot(b_kr2_t, b_U_bf).to(tl.float32)
+
+        if HAS_CKPT:  # noqa: SIM102
+            if j + 1 == ckpt_j:
+                tl.store(ckpt_state + c_off + o_k1[:, None], b_h1, mask=m_w[None, :])
+                tl.store(ckpt_state + c_off + o_k2[:, None], b_h2, mask=m_w[None, :])
 
     if STORE_H_OUT:
         s_off = (i_seg * H + i_h) * K * W + o_w[None, :]
@@ -670,7 +735,14 @@ def _flash_kda_segment_kernel(
         "PAGED_CACHE": lambda args: args["state_cache"] is not None,
     }
 )
-@triton.jit
+@triton.jit(
+    do_not_specialize=["cache_stride", "state_cache"],
+    do_not_specialize_on_alignment=[
+        "seq_seg_off",
+        "state_indices",
+        "has_initial_state",
+    ],
+)
 def _flash_kda_seg_scan_kernel(
     A_seg,
     b_seg,
@@ -972,6 +1044,19 @@ def _published_gluon_schedule(name: str) -> triton.Config | None:
 
 
 @functools.cache
+def _k2_dense_schedule() -> triton.Config | None:
+    """The published schedule of the Triton K2 for a grid with at least
+    ``MIN_BLOCKS_PER_CU`` blocks for each CU, or None. An autotune run tunes
+    each grid class, so it does not use this schedule."""
+    if CHUNK_DELTA_ATTN_TRITON_AUTOTUNE:
+        return None
+    cfg = chunk_delta_attn_tuned_config(
+        "flash_kda_segment_kernel_dense", _UNPUBLISHED, warn_on_miss=False
+    )
+    return None if cfg is _UNPUBLISHED else cfg
+
+
+@functools.cache
 def _k2_gluon_schedule(
     W: int, num_segs: int, H: int, kernel: str = "k2_ab_fused_gluon", wide: bool = False
 ) -> triton.Config:
@@ -1038,6 +1123,18 @@ def _seg_limits() -> tuple[int, bool]:
     return cfg.kwargs["MAX_CHUNKS"], cfg.kwargs["HARD_CAP"]
 
 
+@functools.cache
+def _seg_gate() -> tuple[int, float | None]:
+    """``(MIN_CHUNKS, MAX_BLOCKS_PER_CU)``: the shortest sequence that the
+    Triton schedule segments, and the published limit on the blocks of the
+    batch for each CU, or None."""
+    cfg = chunk_delta_attn_tuned_config("flash_kda_segments", _SEG_LIMITS_FALLBACK)
+    return (
+        cfg.kwargs.get("MIN_CHUNKS", _SEG_MIN_CHUNKS),
+        cfg.kwargs.get("MAX_BLOCKS_PER_CU"),
+    )
+
+
 _SCAN_BV_NARROW = 16
 _SCAN_BV_WIDE = 32
 
@@ -1061,7 +1158,9 @@ def _scan_schedule(n_seqs: int, H: int, V: int) -> tuple[int, int]:
     return _SCAN_BV_NARROW, 4
 
 
-def _choose_chunks_per_seg(n_chunks_max, n_seqs, H, V, nchs=None, one_wave=True) -> int:
+def _choose_chunks_per_seg(
+    n_chunks_max, n_seqs, H, V, nchs=None, one_wave=True, n_chunks_total=None
+) -> int:
     """Segment length in chunks, or ``n_chunks_max`` to disable segmentation.
 
     The recurrence kernel gets ``n_segments * H * (V / BW)`` blocks, so with one
@@ -1070,7 +1169,8 @@ def _choose_chunks_per_seg(n_chunks_max, n_seqs, H, V, nchs=None, one_wave=True)
     turning one pass into three -- pass A, the cross-segment scan, and pass C --
     so what decides the length is the block count it lands on rather than the
     sequence length on its own. Segments are also kept to the published
-    ``MAX_CHUNKS`` (see ``_seg_limits``).
+    ``MAX_CHUNKS`` (see ``_seg_limits``). A device can also publish when the
+    Triton schedule segments (see ``_seg_gate``).
     """
     override = os.getenv("CHUNK_DELTA_ATTN_FLASH_KDA_SEG", "").strip()
     if override:
@@ -1079,9 +1179,17 @@ def _choose_chunks_per_seg(n_chunks_max, n_seqs, H, V, nchs=None, one_wave=True)
     wide = _published_gluon_schedule("k2_c_gluon_packed") if nchs is not None else None
     blocks = n_seqs * H * max(1, V // (wide.kwargs["BW"] if wide else 32))
     cus = get_num_sms()
+    min_chunks, max_blocks = _seg_gate()
+    if nchs is None and max_blocks is not None:
+        # A sequence counts by its length against the longest one: a short
+        # sequence ends early and leaves its CUs to the long one.
+        if n_chunks_total is not None:
+            blocks = blocks * n_chunks_total / max(1, n_seqs * n_chunks_max)
+        if blocks >= max_blocks * cus:
+            return n_chunks_max
     # There has to be idle capacity to absorb the extra passes, unless the longest
     # walk outlasts the device's share of all the work (one long sequence).
-    if blocks > cus and (
+    elif blocks > cus and (
         nchs is None or sum(nchs) * (blocks // n_seqs) >= n_chunks_max * cus
     ):
         return n_chunks_max
@@ -1108,7 +1216,7 @@ def _choose_chunks_per_seg(n_chunks_max, n_seqs, H, V, nchs=None, one_wave=True)
         return n_chunks_max if n_chunks_max - L <= cost else L
     # And enough depth to amortize them, which no amount of idle capacity makes
     # up for.
-    if n_chunks_max < _SEG_MIN_CHUNKS:
+    if n_chunks_max < min_chunks:
         return n_chunks_max
     # Enough segments to fill the device (capped, as the extra passes scale with
     # the count), and enough to bound a segment's serial walk.
@@ -1411,6 +1519,8 @@ def _build_segments(
 # None, and their autotune keys hold ints, bools and dtypes, not shapes.
 _prepare_fast = fast_launch(_flash_kda_prepare_kernel, key_shapes=False)
 _segment_fast = fast_launch(_flash_kda_segment_kernel, key_shapes=False)
+# Below the autotuner, for a launch that gives the schedule itself.
+_segment_dense_fast = fast_launch(_flash_kda_segment_kernel.fn, key_shapes=False)
 _seg_scan_fast = fast_launch(_flash_kda_seg_scan_kernel, key_shapes=False)
 _seg_scan_prefetch_fast = fast_launch(
     _flash_kda_seg_scan_prefetch_kernel, key_shapes=False
@@ -1543,7 +1653,10 @@ def flash_kda_fwd(
         checkpoint_offsets: Integer ``[N]``: snapshot each sequence's state after
                             this many of its tokens. ``0``, an offset that is
                             not a multiple of ``C``, or one not less than the
-                            sequence length writes nothing. gfx950 Gluon only.
+                            sequence length writes nothing. The Gluon route
+                            (gfx950, gfx1250) and the Triton route write the
+                            snapshots. The Triton route is tested and tuned
+                            on gfx942 with 304 CUs (MI325X) only.
         checkpoint_state_indices: Integer ``[N]`` destination row per sequence
                             (default: row ``n``); a negative row writes nothing.
         cu_seqlens_cpu:     CPU copy of ``cu_seqlens``: the plan is built from it,
@@ -1619,12 +1732,6 @@ def flash_kda_fwd(
     )
     use_gluon_k1 = use_gluon_k1 and (gluon_pipeline or DEVICE_ARCH != "gfx950")
     use_gluon_k2 = use_gluon_k2 and (gluon_pipeline or DEVICE_ARCH != "gfx950")
-    if checkpoint_offsets is not None and not (
-        gluon_pipeline or (use_gluon_k2 and _IS_GFX1250_FAMILY)
-    ):
-        raise NotImplementedError(
-            "FlashKDA writes prefill checkpoints only on the Gluon pass C"
-        )
     # The gfx950 Gluon K1 reads beta at its token stride; every other kernel needs
     # it packed.
     stride_beta = 0
@@ -1708,7 +1815,7 @@ def flash_kda_fwd(
     if chunks_per_seg is None:
         split = gluon_pipeline or (use_gluon_k2 and _IS_GFX1250_FAMILY)
         chunks_per_seg = _choose_chunks_per_seg(
-            n_chunks_max, N, H, V, nchs if split else None, split
+            n_chunks_max, N, H, V, nchs if split else None, split, sum(nchs)
         )
     elif chunks_per_seg <= 0:
         chunks_per_seg = n_chunks_max
@@ -1938,8 +2045,22 @@ def flash_kda_fwd(
                 flash_kda_k2 as _g2,
             )
 
+    dense = _k2_dense_schedule()
+    dense_floor = dense.kwargs["MIN_BLOCKS_PER_CU"] * get_num_sms() if dense else 0
+
     def _launch_k2(*, W, **kw):
         launch_args = {**common, **unpaged_args, **kw}
+        if dense is not None:
+            bw = dense.kwargs["BW"]
+            grid = (triton.cdiv(W, bw), num_segs * H)
+            if grid[0] * grid[1] >= dense_floor:
+                return _segment_dense_fast[grid](
+                    W=W,
+                    BW=bw,
+                    num_warps=dense.num_warps,
+                    num_stages=dense.num_stages,
+                    **launch_args,
+                )
         return _segment_fast[
             lambda meta, _w=W: (triton.cdiv(_w, meta["BW"]), num_segs * H)
         ](W=W, **launch_args)
@@ -2158,6 +2279,8 @@ def flash_kda_fwd(
             STORE_H_OUT=False,
             STORE_FINAL=store_final,
             **(paged_args if paged else {}),
+            **ckpt_args,
+            ckpt_stride=checkpoint_state.stride(0) if ckpt_args else 0,
         )
     if norm and not use_gluon_k2c:
         o_f = o.float()
