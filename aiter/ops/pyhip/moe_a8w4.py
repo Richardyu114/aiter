@@ -7,8 +7,10 @@ Opt-in with ``AITER_USE_PYHIP_A8W4_MOE=1``: ``shuffle_moe_a8w4_gfx942``
 (aiter.ops.shuffle) then lays the expert weights out for these kernels, and
 ``fused_moe`` hands every call on such weights to ``fused_moe_a8w4``. The kernels
 quantize both GEMM inputs to fp8 themselves and take the config for a token count
-from pyhip's tuned table. They run for a rank that holds every expert: under expert
-parallelism the experts keep AITER's own layout and kernels.
+from pyhip's tuned table. A caller that moves the rows first (an all-gather) can
+quantize them itself with ``quantize_rows`` and hand over the pair. They run for a
+rank that holds every expert: under expert parallelism the experts keep AITER's own
+layout and kernels.
 
 No other kernel reads that weight layout, so a call the kernels do not serve raises
 instead of falling back.
@@ -27,6 +29,7 @@ from aiter.ops.flydsl.moe_common import (
     DEFAULT_SITUV2_LINEAR_BETA,
     GateMode,
 )
+from aiter.presorted_moe import bytes_overlap
 
 _TRUTHY_ENV = ("1", "true", "True", "yes", "YES")
 
@@ -145,13 +148,32 @@ def _activation(activation, beta, linear_beta, swiglu_limit):
     return None
 
 
+def _pyhip_shape_key(w1: torch.Tensor, topk: int) -> tuple:
+    """The key pyhip's tuned table and kernel limits go by, (model_dim, inter_dim,
+    local experts, experts in all, topk), for the experts ``w1``
+    [E, 2 * inter_dim, model_dim / 2] on a rank that holds every one of them
+    (tensor parallelism): local experts = experts in all = E."""
+    experts, rows, half_k = w1.shape
+    return (half_k * 2, rows // 2, experts, experts, topk)
+
+
 @functools.lru_cache(maxsize=2048)
-def _config(shape, tokens, act, capturing):
-    """pyhip's tuned config for the call, logged the first time; None without one."""
+def _config(shape, tokens, act, capturing, prequantized):
+    """pyhip's tuned config for the call, logged the first time; None without one.
+    ``prequantized`` keeps to the kernels that take rows the caller quantized."""
     a8w4 = _a8w4()
-    config = a8w4.lookup_config(shape, tokens, act=act, capturing=capturing)
+    config = a8w4.lookup_config(
+        shape, tokens, act=act, capturing=capturing, prequantized=prequantized
+    )
     # an untuned shape gets the default config, which is not checked against it
-    if not a8w4.supported(config, shape, act=act, capturing=capturing, tokens=tokens):
+    if not a8w4.supported(
+        config,
+        shape,
+        act=act,
+        capturing=capturing,
+        tokens=tokens,
+        prequantized=prequantized,
+    ):
         return None
     _log_config(a8w4.config_name(config), shape, act)
     return config
@@ -164,6 +186,25 @@ def _log_config(name, shape, act):
         f"[fused_moe] using pyhip a8w4_moe {name!r} for ('gfx942', {model_dim}, "
         f"{inter_dim}, {experts}, {topk}, {act!r})"
     )
+
+
+def _output_overlaps_scale(output: torch.Tensor, scale: torch.Tensor) -> bool:
+    """Check a dense output against the actual bytes of a 1-D scale view."""
+    if output.device != scale.device or not output.numel() or not scale.numel():
+        return False
+    if scale.is_contiguous():
+        return bytes_overlap(output, scale)
+
+    # Check the last element starting before the output ends, skipping stride
+    # gaps. A broadcast view repeats a single element.
+    end = output.data_ptr() + output.nbytes
+    start = scale.data_ptr()
+    if start >= end:
+        return False
+    step = scale.stride(0) * scale.element_size()
+    if step:
+        start += min(scale.numel() - 1, (end - 1 - start) // step) * step
+    return start + scale.element_size() > output.data_ptr()
 
 
 def fused_moe_a8w4(
@@ -202,28 +243,40 @@ def fused_moe_a8w4(
     """``fused_moe`` on weights in the layout of ``shuffle_moe``: bf16 [M, model_dim].
 
     Both GEMM inputs run as fp8, whatever activation dtype AITER would resolve for
-    the call. ``output``, a [M, model_dim] bf16 buffer, receives the result in place
-    of a fresh tensor. ``stage_hooks`` holds what an internal caller passes to work
-    inside AITER's two stages. Raises ``NotImplementedError`` for a call the kernels
-    do not serve, because no other kernel reads these weights.
+    the call. ``hidden_states`` may be the fp8 rows of ``quantize_rows`` with their
+    scales as ``a1_scale`` (fp32 [M]); the kernels then skip their own quantization
+    of the first input. ``output``, a [M, model_dim] bf16 buffer, receives the result
+    in place of a fresh tensor and must not overlap ``a1_scale``.
+    ``stage_hooks`` holds what an internal caller passes to work inside AITER's two
+    stages. Raises ``NotImplementedError`` for a call the kernels do not serve,
+    because no other kernel reads these weights.
     """
     act = _activation(activation, beta, linear_beta, swiglu_limit)
     fp8 = (None, dtypes.fp8)
+    prequantized = a1_scale is not None
     checks = (
         (get_gfx_runtime() != "gfx942", "the kernels need a gfx942 GPU"),
         (quant_type != QuantType.per_1x32, "quant_type is not per_1x32"),
         (act is None, "the activation is not SiTUv2 or unclamped SiLU"),
         (gate_mode != GateMode.SEPARATED, "gate_mode is not separated"),
-        (hidden_states.dtype != dtypes.bf16, "the input is not bf16"),
+        (
+            hidden_states.dtype != (dtypes.fp8 if prequantized else dtypes.bf16),
+            "the input is not bf16, or fp8 rows with their a1_scale",
+        ),
+        (
+            prequantized
+            and (
+                a1_scale.dtype != dtypes.fp32
+                or a1_scale.shape != hidden_states.shape[:1]
+            ),
+            "a1_scale is not one fp32 scale per row",
+        ),
         (dtype != dtypes.bf16, "the output dtype is not bf16"),
         (
             quant_dtype_a not in fp8 or quant_dtype_a2 not in fp8,
             "quant_dtype_a / quant_dtype_a2 is not fp8",
         ),
-        (
-            a1_scale is not None or a2_scale is not None,
-            "activation scales are given",
-        ),
+        (a2_scale is not None, "a2_scale is given"),
         (
             expert_mask is not None
             or num_local_tokens is not None
@@ -246,13 +299,23 @@ def fused_moe_a8w4(
         ),
     )
     reason = next((why for failed, why in checks if failed), None)
+    # Sorting zeroes the output before GEMM1 reads the row scales.
+    if (
+        reason is None
+        and output is not None
+        and a1_scale is not None
+        and _output_overlaps_scale(output, a1_scale)
+    ):
+        reason = "output overlaps a1_scale"
     config = None
     if reason is None:
-        experts, rows, half_k = w1.shape
         tokens, topk = topk_ids.shape
-        shape = (half_k * 2, rows // 2, experts, experts, topk)
         config = _config(
-            shape, tokens, act[0], torch.cuda.is_current_stream_capturing()
+            _pyhip_shape_key(w1, topk),
+            tokens,
+            act[0],
+            torch.cuda.is_current_stream_capturing(),
+            prequantized,
         )
         if config is None:
             reason = f"no kernel config for W1 {tuple(w1.shape)} at {tokens} tokens"
@@ -272,5 +335,46 @@ def fused_moe_a8w4(
         act=act[0],
         situ=act[1],
         config=config,
+        x_scale=a1_scale.contiguous() if prequantized else None,
         out=output,
     )
+
+
+def quantize_rows(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """bf16 ``x`` [M, model_dim] -> (fp8 [M, model_dim], fp32 scale [M]), as the
+    kernels quantize their first input (one scale per row, amax / 240).
+
+    Nonempty rows must be on the current GPU.
+    ``fused_moe_a8w4`` takes the pair as ``hidden_states`` and ``a1_scale``. A row
+    quantizes the same whichever rows are beside it, so quantizing a slice of the
+    rows gives that slice of the pair.
+    """
+    if x.dim() != 2 or x.dtype != dtypes.bf16:
+        raise ValueError(
+            f"expected bf16 rows [M, model_dim], got {x.dtype} {tuple(x.shape)}"
+        )
+    if x.shape[0] == 0:
+        return x.new_empty(x.shape, dtype=dtypes.fp8), x.new_empty(0, dtype=dtypes.fp32)
+    if not x.is_cuda or x.device.index != torch.cuda.current_device():
+        raise ValueError("expected bf16 rows on the current GPU")
+    from pyhip.contrib.flydsl.a8w4.kernels.row_quant import quantize_rows as rows
+
+    # The kernel loads four bf16 values at a time from an 8-byte aligned base.
+    if not x.is_contiguous() or x.data_ptr() % 8:
+        x = x.clone(memory_format=torch.contiguous_format)
+    return rows(x)
+
+
+def row_quantizer(w1, w2, w1_scale, w2_scale):
+    """``quantize_rows`` when ``fused_moe_a8w4`` takes the input of these experts as
+    the pair it returns, at any token count; else None."""
+    if not is_moe_shuffled(w1, w2, w1_scale, w2_scale):
+        return None
+    a8w4 = _a8w4()
+    # topk is not known here; no limit of the kernels for a TP rank depends on it
+    shape = _pyhip_shape_key(w1, 1)
+    # what a token count without a tuned config for quantized rows falls back to
+    config = a8w4.default_config(shape, 1, prequantized=True)
+    if not a8w4.supported(config, shape, prequantized=True):
+        return None
+    return quantize_rows

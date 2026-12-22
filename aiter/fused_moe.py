@@ -311,6 +311,21 @@ def get_topk_valid_mask(
     return expert_mask[topk_ids]
 
 
+def moe_input_quantizer(w1, w2, w1_scale, w2_scale):
+    """The quantizer of the input rows of these experts, for a caller that quantizes
+    before it moves the rows (an all-gather then carries half the bytes); None when
+    ``fused_moe`` takes their input as bf16 only.
+
+    ``quantize(x)`` maps bf16 ``x`` [M, model_dim] to ``(rows, scale)``, which
+    ``fused_moe`` takes as ``hidden_states`` and ``a1_scale`` with ``dtype=bf16``. A
+    row quantizes the same whichever rows are beside it. Served today: gfx942 a8w4
+    experts that ``shuffle_moe_a8w4_gfx942`` laid out under
+    ``AITER_USE_PYHIP_A8W4_MOE=1`` (fp8 rows, one fp32 scale per row). Tested on
+    MI325X only.
+    """
+    return _pyhip_moe_a8w4.row_quantizer(w1, w2, w1_scale, w2_scale)
+
+
 @drop_presort_after
 def fused_moe(
     hidden_states,

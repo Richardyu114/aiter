@@ -10,6 +10,9 @@ them, at the config pyhip's tuned table has for the token count.
 The kernels round both GEMM inputs to FP8 (E4M3FNUZ) with FP32 scales, x per token and
 the bf16 intermediate per token, route and 128 columns. The torch reference does the
 same, so what is left is the order of the sums and of the bf16 adds into the output.
+
+A caller that all-gathers the rows first quantizes x itself, with the quantizer
+``moe_input_quantizer`` returns, and hands fused_moe the FP8 rows and their scales.
 """
 
 import argparse
@@ -26,6 +29,7 @@ from aiter.fused_moe import (
     fused_moe,
     fused_moe_prepare_stage2,
     fused_topk,
+    moe_input_quantizer,
     torch_moe_stage1,
     torch_moe_stage2,
 )
@@ -46,6 +50,7 @@ SUPPORTED_GFX = ["gfx942"]  # the pyhip kernels are written for the gfx942 fp8 M
 EXPERT, TOPK = 896, 16  # Kimi-K3 routed experts
 BETA, LINEAR_BETA = 4.0, 25.0  # Kimi-K3 SiTUv2
 ENV = "AITER_USE_PYHIP_A8W4_MOE"
+TP = 8  # ranks that each quantize their rows before the all-gather (Kimi-K3 TP8)
 
 
 def fp8_round(x, group):
@@ -168,6 +173,22 @@ def relayout(preshuffled, pyhip, is_ep=False):
         return shuffle_moe_a8w4_gfx942(*preshuffled, is_ep=is_ep)
 
 
+def quantize_on_ranks(x, experts):
+    """x as a row-sharded caller hands it over: each of TP ranks quantizes its rows
+    with the quantizer of the experts, and an all-gather joins the FP8 rows and their
+    scales. Checked against quantizing every row at once, which must give the same
+    bits because a row quantizes alone."""
+    quantize = moe_input_quantizer(*experts)
+    assert quantize is not None, "experts in the pyhip layout offer no quantizer"
+    parts = [quantize(part) for part in x.tensor_split(TP)]
+    rows = torch.cat([q.view(torch.uint8) for q, _ in parts])
+    scale = torch.cat([s for _, s in parts])
+    whole_rows, whole_scale = quantize(x)
+    assert torch.equal(rows, whole_rows.view(torch.uint8)), "rows differ by slice"
+    assert torch.equal(scale, whole_scale), "scales differ by slice"
+    return rows.view(whole_rows.dtype), scale
+
+
 def run_moe(x, experts, topk_weights, topk_ids, entry=fused_moe, **kwargs):
     """``fused_moe`` as a serving framework calls it: on fp4x2 views of its parameters,
     which drop the tags of the relayout, so it carries them over."""
@@ -217,6 +238,24 @@ def test_moe_a8w4_gfx942_pyhip(token, model_dim, inter_dim, dtype=dtypes.bf16):
     # GEMM 2 adds the bf16 partials of a token's routes in no fixed order, which can
     # put single elements of a large batch past atol
     assert err <= 1e-6, err
+    cos = cos_diff(ref, out)
+
+    # the same call on rows quantized before an all-gather; not timed: a second
+    # run_perftest would change how many copies of the experts the next one makes
+    rows, scale = quantize_on_ranks(x, experts)
+    buffer.fill_(float("nan"))
+    out_q = run_moe(
+        rows,
+        experts,
+        topk_weights,
+        topk_ids,
+        a1_scale=scale,
+        output=buffer,
+        dtype=dtype,
+    )
+    assert out_q is buffer, "the result did not go to the output buffer"
+    err_q = check(ref, out_q, "pyhip: fused_moe on quantized rows vs torch")
+    assert err_q <= 1e-6, err_q
 
     flops = (
         2 * token * TOPK * 3 * inter_dim * model_dim
@@ -230,7 +269,8 @@ def test_moe_a8w4_gfx942_pyhip(token, model_dim, inter_dim, dtype=dtypes.bf16):
         "TFLOPS": flops / us / 1e6,
         "TB/s": nbytes / us / 1e6,
         "err": err,
-        "cos": cos_diff(ref, out),
+        "cos": cos,
+        "err (fp8 rows)": err_q,
     }
 
     # Self-check: the bound above must catch a localized error, so zero one output row.
@@ -256,6 +296,8 @@ def test_layout_selection(model_dim, inter_dim):
     assert w1.a8w4_gfx942_layout and w1_scale.a8w4_gfx942_layout
     assert w2 is w2_s and w2_scale is w2_sc
     assert not pyhip_moe_a8w4.is_moe_shuffled(w1, w2, w1_scale, w2_scale)
+    # AITER's own kernels take bf16 rows only
+    assert moe_input_quantizer(w1, w2, w1_scale, w2_scale) is None
 
     w1, w2, w1_scale, w2_scale = relayout(preshuffled, pyhip=True)
     assert not w1.a8w4_gfx942_layout and not w1_scale.a8w4_gfx942_layout
@@ -342,23 +384,89 @@ def test_activation_args(model_dim, inter_dim, token=8):
         assert err == 0, (kwargs, err)
 
 
+def test_quantize_row_views():
+    """K3 splits [router | latent] before quantizing each rank's padded rows."""
+    torch.manual_seed(7)
+    latent = torch.randn((TP * 3, 3584), dtype=dtypes.bf16)
+    latent[-2:].zero_()
+    fused = latent.new_full((latent.shape[0], EXPERT + latent.shape[1]), 256.0)
+    routed = fused[:, EXPERT:]
+    routed.copy_(latent)
+    assert routed.stride(0) == 4480
+
+    # A contiguous slice can still start two bytes past an aligned address.
+    shifted = latent.new_empty(latent.numel() + 1)[1:].view_as(latent)
+    shifted.copy_(latent)
+    assert shifted.is_contiguous() and shifted.data_ptr() % 8 == 2
+
+    quantize = pyhip_moe_a8w4.quantize_rows
+    expected, scales = quantize(latent)
+    assert torch.equal(scales[-2:], torch.ones_like(scales[-2:]))
+    assert not expected[-2:].view(torch.uint8).any().item()
+    for name, view in (("strided", routed), ("misaligned", shifted)):
+        parts = [quantize(part) for part in view.tensor_split(TP)]
+        rows = torch.cat([q.view(torch.uint8) for q, _ in parts])
+        assert torch.equal(rows, expected.view(torch.uint8)), name
+        assert torch.equal(torch.cat([s for _, s in parts]), scales), name
+    aiter.logger.info("pyhip a8w4 MoE: strided and misaligned rows match dense rows")
+
+
+def test_prequantized_output_alias(model_dim, inter_dim, token=8):
+    """A scale can share storage with output, but sort must not zero any of it."""
+    raw, preshuffled = make_experts(model_dim, inter_dim)
+    experts = relayout(preshuffled, pyhip=True)
+    x, weights, ids = make_routing(token, model_dim, seed=8)
+    rows, scale = quantize_on_ranks(x, experts)
+    ref = run_torch(x, *raw, weights, ids)
+    start = 2 * token
+    arena = x.new_empty(start + x.numel() // 2, dtype=dtypes.fp32)
+    out = arena[start:].view(dtypes.bf16).view_as(x)
+
+    def run(view):
+        out.fill_(float("nan"))
+        view.copy_(scale)
+        return run_moe(
+            rows, experts, weights, ids, a1_scale=view, output=out, dtype=dtypes.bf16
+        )
+
+    # Only the last FP32 scale overlaps, including in the strided case.
+    for view in (arena[token + 1 : start + 1], arena[2 : start + 2 : 2]):
+        try:
+            run(view)
+        except NotImplementedError as e:
+            assert "output overlaps a1_scale" in str(e), e
+        else:
+            raise AssertionError("accepted output overlapping a1_scale")
+    for view in (arena[token:start], arena[:start:2]):
+        assert run(view) is out
+        assert torch.equal(view, scale), "sort overwrote a disjoint row scale"
+        err = check(ref, out, "pyhip: disjoint output and scale vs torch")
+        assert err == 0, err
+    aiter.logger.info("pyhip a8w4 MoE: rejected overlap and accepted disjoint views")
+
+
 def test_unserved_call_raises(model_dim, inter_dim, token=8):
     """Only the pyhip kernels read their layout, so a call they do not serve must
     raise instead of reaching another kernel."""
     _, preshuffled = make_experts(model_dim, inter_dim)
     experts = relayout(preshuffled, pyhip=True)
     x, topk_weights, topk_ids = make_routing(token, model_dim, seed=5)
-    for kwargs in (
-        {"doweight_stage1": True},
-        {"quant_dtype_a": dtypes.bf16},
-        {"deterministic": True, "quant_dtype_a": dtypes.fp8},
-        {"expert_mask": torch.ones(EXPERT, dtype=torch.int32)},
-        {"activation": ActivationType.Silu, "swiglu_limit": 7.0},
+    rows, scale = quantize_on_ranks(x, experts)
+    for inputs, kwargs in (
+        (x, {"doweight_stage1": True}),
+        (x, {"quant_dtype_a": dtypes.bf16}),
+        (x, {"deterministic": True, "quant_dtype_a": dtypes.fp8}),
+        (x, {"expert_mask": torch.ones(EXPERT, dtype=torch.int32)}),
+        (x, {"activation": ActivationType.Silu, "swiglu_limit": 7.0}),
         # needs stage 2 apart from stage 1
-        {"entry": fused_moe_prepare_stage2},
+        (x, {"entry": fused_moe_prepare_stage2}),
+        # quantized rows come with one scale each, bf16 rows with none
+        (rows, {"dtype": dtypes.bf16}),
+        (x, {"a1_scale": scale}),
+        (rows, {"dtype": dtypes.bf16, "a1_scale": scale.view(-1, 1)}),
     ):
         try:
-            run_moe(x, experts, topk_weights, topk_ids, **kwargs)
+            run_moe(inputs, experts, topk_weights, topk_ids, **kwargs)
         except NotImplementedError as e:
             assert "pyhip a8w4 MoE kernels" in str(e), e
         else:
@@ -416,6 +524,8 @@ def main():
     test_cuda_graph(model_dim, inter_dim)
     test_activation_args(model_dim, inter_dim)
     test_unserved_call_raises(model_dim, inter_dim)
+    test_quantize_row_views()
+    test_prequantized_output_alias(model_dim, inter_dim)
     if a8w4_gfx942_supported():
         test_aiter_layout_keeps_aiter_kernels(model_dim, inter_dim)
     else:
