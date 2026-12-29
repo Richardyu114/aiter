@@ -191,6 +191,75 @@ def _run_all_gather_lastdim_add_case(
     return {"us": us, "err": err}
 
 
+def _run_all_gather_lastdim_split_case(
+    rankID, tp_size, case_idx, shape, dtype, withGraph, graphs
+):
+    """Check ``all_gather_lastdim_split`` on a column slice of a wider fp32 tensor
+    against ``cat(shards, -1)`` with atol=rtol=0: the first columns in fp32, the
+    others rounded to ``dtype``."""
+    rows, n = shape
+    # Kimi-K3 TP8: 896 router columns of 8 * 560, the split inside a shard
+    split = n * tp_size // 5 // 4 * 4
+    gen = torch.Generator(device="cuda").manual_seed(case_idx)
+
+    def make_shards():
+        return [
+            torch.randn((rows, n + 1536), device="cuda", generator=gen)
+            for _ in range(tp_size)
+        ]
+
+    shards = make_shards()
+    wide = shards[rankID]
+    x = wide[:, :n]
+    ca = get_tp_group().device_communicator.ca_comm
+    msg = f"test_all_gather_lastdim_split: rank={rankID} {shape=} {dtype=} {withGraph=}"
+    if case_idx == 0 and not withGraph:
+        assert ca.should_custom_ag_lastdim_split(rows, n, split), msg
+        assert not ca.should_custom_ag_lastdim_split(rows, n, split + 2), msg
+        assert not ca.should_custom_ag_lastdim_split(rows, n, n * tp_size), msg
+
+    def check(out, shards, tag):
+        gathered = torch.cat([s[:, :n] for s in shards], dim=-1)
+        want = (gathered[:, :split], gathered[:, split:].to(dtype))
+        return max(
+            checkAllclose(w, o, rtol=0, atol=0, msg=f"{msg} {tag} out {i}")
+            for i, (w, o) in enumerate(zip(want, out))
+        )
+
+    if withGraph:
+        graph = torch.cuda.CUDAGraph()
+        with graph_capture() as gc, torch.cuda.graph(graph, stream=gc.stream):
+            out = ca.all_gather_lastdim_split(x, split, dtype)
+        graphs.append((graph, wide, out))
+
+        @perftest()
+        def run_ca():
+            graph.replay()
+
+        _, us = run_ca()
+        torch.cuda.synchronize()
+        err = check(out, shards, "replay")
+
+        # Peers read x in place, so every rank must be done replaying first.
+        dist.barrier()
+        shards = make_shards()
+        wide.copy_(shards[rankID])
+        graph.replay()
+        torch.cuda.synchronize()
+        err = max(err, check(out, shards, "replay after input update"))
+    else:
+
+        @perftest()
+        def run_ca(x):
+            return ca.all_gather_lastdim_split(x, split, dtype)
+
+        out, us = run_ca(x)
+        err = check(out, shards, "eager")
+
+    print(f"{msg} {us:>8.2f}")
+    return {"us": us, "err": err}
+
+
 def allreduce_custom_sweep(
     tp_size,
     pp_size,
@@ -886,9 +955,9 @@ parser.add_argument(
     "--op",
     type=str,
     nargs="*",
-    choices=["all_reduce", "all_gather_lastdim_add"],
-    default=["all_reduce", "all_gather_lastdim_add"],
-    help="collectives to sweep (default: all_reduce all_gather_lastdim_add)",
+    choices=["all_reduce", "all_gather_lastdim_add", "all_gather_lastdim_split"],
+    default=["all_reduce", "all_gather_lastdim_add", "all_gather_lastdim_split"],
+    help="collectives to sweep (default: all of them)",
 )
 parser.add_argument(
     "--regression",
@@ -969,6 +1038,23 @@ if __name__ == "__main__":
             case_fn=_run_all_gather_lastdim_add_case,
         ):
             row["op"] = "all_gather_lastdim_add"
+            rows.append(row)
+    if "all_gather_lastdim_split" in args.op and dtype in (dtypes.bf16, dtypes.fp16):
+        # [rows, n] per-rank shards; Kimi-K3's MoE front at TP8 uses n=560
+        ag_shapes = (
+            [args.shape]
+            if args.shape is not None and len(args.shape) == 2
+            else [(1, 560), (5, 560), (40, 560), (256, 560)]
+        )
+        for row in test_allreduce_custom(
+            args.tp_size,
+            1,
+            ag_shapes,
+            dtype,
+            withGraph=with_graph,
+            case_fn=_run_all_gather_lastdim_split_case,
+        ):
+            row["op"] = "all_gather_lastdim_split"
             rows.append(row)
     df = pd.DataFrame(rows)
     show_cols = [

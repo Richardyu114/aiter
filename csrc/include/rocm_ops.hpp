@@ -631,6 +631,14 @@ namespace py = pybind11;
           py::arg("add_c")     = std::nullopt,                                       \
           py::arg("reg_ptr")   = 0,                                                  \
           py::arg("reg_bytes") = 0);                                                 \
+    m.def("all_gather_lastdim_split",                                                \
+          &aiter::all_gather_lastdim_split,                                          \
+          py::arg("_fa"),                                                            \
+          py::arg("inp"),                                                            \
+          py::arg("out_a"),                                                          \
+          py::arg("out_b"),                                                          \
+          py::arg("reg_ptr")   = 0,                                                  \
+          py::arg("reg_bytes") = 0);                                                 \
     m.def("all_gather_unreg",                                                        \
           &aiter::all_gather_unreg,                                                  \
           py::arg("_fa"),                                                            \

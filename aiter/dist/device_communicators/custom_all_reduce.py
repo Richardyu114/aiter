@@ -1335,6 +1335,7 @@ class CustomAllreduce:
             self._ops_all_reduce_one_shot = None
             self._ops_all_gather = ops.all_gather_gfx1250
             self._ops_all_gather_lastdim_add = None
+            self._ops_all_gather_lastdim_split = None
             self._ops_reduce_scatter = ops.reduce_scatter_gfx1250
             self._ops_dcp_merge = ops.dcp_merge_gfx1250
             self._ops_fused_ar_rms = ops.fused_allreduce_rmsnorm_gfx1250
@@ -1364,6 +1365,7 @@ class CustomAllreduce:
             self._ops_all_reduce_one_shot = ops.all_reduce_one_shot
             self._ops_all_gather = None
             self._ops_all_gather_lastdim_add = ops.all_gather_lastdim_add
+            self._ops_all_gather_lastdim_split = ops.all_gather_lastdim_split
             self._ops_reduce_scatter = ops.reduce_scatter
             self._ops_dcp_merge = None
             self._ops_fused_ar_rms = ops.fused_allreduce_rmsnorm
@@ -3408,6 +3410,54 @@ class CustomAllreduce:
             self._ptr, inp, out, add_b, add_c, reg, reg_bytes
         )
         return out
+
+    def should_custom_ag_lastdim_split(self, rows: int, n: int, split: int) -> bool:
+        """Whether all_gather_lastdim_split takes fp32 [rows, n] shards. By shape:
+        a caller picks its GEMM by the answer, before the shard exists."""
+        if self.disabled or self._ops_all_gather_lastdim_split is None:
+            return False
+        if self.world_size not in (2, 4, 8):
+            return False
+        if not (self.world_size == 2 or self.fully_connected):
+            return False
+        if n % 4 != 0 or split % 4 != 0 or not 0 < split < n * self.world_size:
+            return False
+        return 0 < rows * n * 4 <= self.max_size
+
+    def all_gather_lastdim_split(
+        self, inp: torch.Tensor, split: int, dtype: torch.dtype = torch.bfloat16
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """allgather(inp, dim=-1) of fp32 [rows, n] shards in one launch, as two
+        dense tensors: columns [0, split) in fp32 and the others rounded to
+        ``dtype``. inp may be a column slice of a wider tensor: 16-byte aligned,
+        its row stride a multiple of 4 elements.
+        Under graph capture with enable_register_for_capturing, inp is read in
+        place (capture registers it); otherwise it is staged into the registered
+        input pool first. Tested on MI325X TP8 only."""
+        rows, n = inp.shape
+        if not self.should_custom_ag_lastdim_split(rows, n, split):
+            raise RuntimeError(
+                "all_gather_lastdim_split does not take this communicator or shape; "
+                "check should_custom_ag_lastdim_split first"
+            )
+        out_a = inp.new_empty(rows, split)
+        out_b = inp.new_empty(rows, n * self.world_size - split, dtype=dtype)
+        registered = (
+            self._IS_CAPTURING
+            and torch.cuda.is_current_stream_capturing()
+            and self._capture_registered(inp)
+        )
+        reg = 0 if registered else self._pool["input"].data_ptr
+        reg_bytes = 0 if registered else self._pool["input"].max_size
+        self._ops_all_gather_lastdim_split(
+            self._ptr,
+            inp if registered else inp.contiguous(),
+            out_a,
+            out_b,
+            reg,
+            reg_bytes,
+        )
+        return out_a, out_b
 
     def all_gather_unreg(
         self, inp: torch.Tensor, out: torch.Tensor = None, dim: int = 0

@@ -980,6 +980,59 @@ __global__ void __launch_bounds__(512, 1) allgather_lastdim(RankData* _dp,
     end_sync<ngpus, true>(sg, self_sg, rank);
 }
 
+// allgather along the last dim of fp32 rows, split over two dense outputs in
+// one launch: gathered columns [0, split) go to out_a unchanged, the others to
+// out_b as T. Rank w holds columns [w * n, (w + 1) * n) of every row, its rows
+// row_stride apart (a column slice of a wider GEMM output). n, row_stride and
+// split are multiples of 4.
+template <typename T, int ngpus>
+__global__ void __launch_bounds__(512, 1)
+    allgather_lastdim_split(RankData* _dp,
+                            RankSignals sg,
+                            Signal* self_sg,
+                            opus::fp32_t* __restrict__ out_a,
+                            T* __restrict__ out_b,
+                            int rank,
+                            int rows,
+                            int n,
+                            int row_stride,
+                            int split)
+{
+    using P                = typename opus::vector_t<opus::fp32_t, 4>;
+    using Q                = typename opus::vector_t<T, 4>;
+    constexpr int tnum_gpu = THREAD_NUM / ngpus;
+    int warp_id            = threadIdx.x / tnum_gpu;
+    int lane_id            = threadIdx.x % tnum_gpu;
+    int tid                = blockIdx.x * tnum_gpu + lane_id;
+    int stride             = gridDim.x * tnum_gpu;
+    const P* ptrs[ngpus];
+
+#pragma unroll
+    for(int i = 0; i < ngpus; ++i)
+    {
+        ptrs[i] = (const P*)_dp->ptrs[i];
+    }
+    // in vectors of 4 from here on
+    n /= 4;
+    row_stride /= 4;
+    split /= 4;
+    const int rest = ngpus * n - split;
+    start_sync<ngpus>(sg, self_sg, rank);
+
+    for(int idx = tid; idx < rows * n; idx += stride)
+    {
+        int y   = idx / n;
+        int x   = idx % n;
+        int col = warp_id * n + x;
+        P val   = ptrs[warp_id][y * row_stride + x];
+        if(col < split)
+            reinterpret_cast<P*>(out_a)[y * split + col] = val;
+        else
+            reinterpret_cast<Q*>(out_b)[y * rest + col - split] = downcast<Q>(val);
+    }
+    end_sync<ngpus, true>(sg, self_sg, rank);
+}
+
 // ========== reduce_scatter kernel start ==========
 //
 // reduce_scatter has 3 categories depending on where the scatter dim sits in
@@ -6277,6 +6330,36 @@ void dispatchAllGatherLastDimAdd(hipStream_t stream,
     default: throw std::runtime_error("allgather_lastdim_add world_size error");
     }
 #undef AG_ADD_CASE
+}
+
+template <typename T>
+void dispatchAllGatherLastDimSplit(hipStream_t stream,
+                                   opus::fp32_t* input,
+                                   opus::fp32_t* out_a,
+                                   T* out_b,
+                                   int rows,
+                                   int n,
+                                   int row_stride,
+                                   int split)
+{
+    RankData* ptrs = get_buffer_RD(stream, input);
+    dim3 block(512);
+    int tnum_per_block = 512 / world_size_;
+    int block_num      = (rows * (n / 4) + tnum_per_block - 1) / tnum_per_block;
+    dim3 grid(std::min(block_num, 80));
+#define AG_SPLIT_CASE(ngpus)                                                             \
+    case ngpus:                                                                          \
+        allgather_lastdim_split<T, ngpus><<<grid, block, 0, stream>>>(                   \
+            ptrs, sg_, self_sg_, out_a, out_b, rank_, rows, n, row_stride, split);       \
+        break;
+    switch(world_size_)
+    {
+        AG_SPLIT_CASE(8)
+        AG_SPLIT_CASE(4)
+        AG_SPLIT_CASE(2)
+    default: throw std::runtime_error("allgather_lastdim_split world_size error");
+    }
+#undef AG_SPLIT_CASE
 }
 
 template <typename T>

@@ -103,6 +103,17 @@ def all_gather_lastdim_add(
 
 
 @compile_ops("module_custom_all_reduce", develop=True)
+def all_gather_lastdim_split(
+    _fa: int,
+    inp: torch.Tensor,
+    out_a: torch.Tensor,
+    out_b: torch.Tensor,
+    reg_ptr: int = 0,
+    reg_bytes: int = 0,
+) -> None: ...
+
+
+@compile_ops("module_custom_all_reduce", develop=True)
 def all_gather_unreg(
     _fa: int,
     inp: torch.Tensor,

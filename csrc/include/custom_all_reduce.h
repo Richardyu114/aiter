@@ -85,6 +85,12 @@ void all_gather_lastdim_add(fptr_t _fa,
                             std::optional<aiter_tensor_t> add_c,
                             int64_t reg_ptr,
                             int64_t reg_bytes);
+void all_gather_lastdim_split(fptr_t _fa,
+                              const aiter_tensor_t& inp,
+                              const aiter_tensor_t& out_a,
+                              const aiter_tensor_t& out_b,
+                              int64_t reg_ptr,
+                              int64_t reg_bytes);
 void all_gather_unreg(fptr_t _fa,
                       const aiter_tensor_t& inp,
                       int64_t reg_buffer,

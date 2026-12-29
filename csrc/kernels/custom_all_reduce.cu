@@ -776,6 +776,67 @@ void all_gather_lastdim_add(fptr_t _fa,
             reinterpret_cast<const opus::fp16_t*>(c));
 }
 
+void all_gather_lastdim_split(fptr_t _fa,
+                              const aiter_tensor_t& inp,
+                              const aiter_tensor_t& out_a,
+                              const aiter_tensor_t& out_b,
+                              int64_t reg_ptr,
+                              int64_t reg_bytes)
+{
+    HipDeviceGuard device_guard(inp.device_id);
+    hipStream_t stream = aiter::getCurrentHIPStream();
+    auto fa = reinterpret_cast<aiter::CustomAllreduce*>(_fa);
+    auto check = [](bool ok, const char* what) {
+        if(!ok)
+            throw std::runtime_error(std::string("all_gather_lastdim_split: ") + what);
+    };
+    auto aligned = [](const aiter_tensor_t& t) {
+        return reinterpret_cast<uintptr_t>(t.data_ptr()) % 16 == 0;
+    };
+    check(inp.dtype() == AITER_DTYPE_fp32 && out_a.dtype() == AITER_DTYPE_fp32,
+          "inp and out_a must be float32");
+    check(out_b.dtype() == AITER_DTYPE_bf16 || out_b.dtype() == AITER_DTYPE_fp16,
+          "out_b must be bfloat16 or float16");
+    check(inp.dim() == 2 && out_a.dim() == 2 && out_b.dim() == 2, "2D tensors only");
+    const int64_t rows = inp.size(0), n = inp.size(1), split = out_a.size(1);
+    if(rows == 0)
+        return;
+    const int64_t row_stride = rows > 1 ? inp.stride(0) : n;
+    check(inp.stride(1) == 1 && row_stride >= n && n % 4 == 0 && row_stride % 4 == 0 &&
+              split % 4 == 0,
+          "n, the row stride and the split must be multiples of 4");
+    check(out_a.size(0) == rows && out_b.size(0) == rows &&
+              out_b.size(1) == n * fa->world_size_ - split && out_a.is_contiguous() &&
+              out_b.is_contiguous(),
+          "out_a and out_b must be contiguous [rows, split] and [rows, n * world_size - split]");
+    check(aligned(inp) && aligned(out_a) && aligned(out_b), "tensors must be 16-byte aligned");
+    void* src = inp.data_ptr();
+    if(reg_ptr != 0)
+    {
+        // unregistered input: stage it into the registered pool first
+        const int64_t data_bytes = inp.numel() * inp.element_size();
+        check(inp.is_contiguous(), "an unregistered inp must be contiguous");
+        check(data_bytes <= reg_bytes, "registered buffer is too small to contain the input");
+        HIP_CALL(hipMemcpyAsync(
+            (void*)reg_ptr, inp.data_ptr(), data_bytes, hipMemcpyDeviceToDevice, stream));
+        src = (void*)reg_ptr;
+    }
+    auto run = [&](auto* out_b_ptr) {
+        fa->dispatchAllGatherLastDimSplit(stream,
+                                          reinterpret_cast<opus::fp32_t*>(src),
+                                          reinterpret_cast<opus::fp32_t*>(out_a.data_ptr()),
+                                          out_b_ptr,
+                                          rows,
+                                          n,
+                                          row_stride,
+                                          split);
+    };
+    if(out_b.dtype() == AITER_DTYPE_bf16)
+        run(reinterpret_cast<opus::bf16_t*>(out_b.data_ptr()));
+    else
+        run(reinterpret_cast<opus::fp16_t*>(out_b.data_ptr()));
+}
+
 void all_gather_unreg(fptr_t _fa,
                       const aiter_tensor_t& inp,
                       int64_t reg_buffer,
